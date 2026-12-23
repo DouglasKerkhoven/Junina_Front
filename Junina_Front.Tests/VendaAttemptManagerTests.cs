@@ -32,10 +32,13 @@ public sealed class VendaAttemptManagerTests
         Assert.Equal(handler.Bodies[0], handler.Bodies[1]);
     }
 
-    [Fact]
-    public async Task RejeicaoDefinitivaLimpaTentativa()
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.Conflict)]
+    public async Task RejeicaoDefinitivaLimpaTentativa(HttpStatusCode status)
     {
-        var handler = new SequenceHandler(HttpStatusCode.Conflict);
+        var handler = new SequenceHandler(status);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
         var store = new MemoryStore();
         var manager = new VendaAttemptManager(new VendasService(client), store);
@@ -47,6 +50,29 @@ public sealed class VendaAttemptManagerTests
         Assert.False(result.ResultUncertain);
         Assert.False(result.PendingRetained);
         Assert.Null(await store.LoadAsync());
+    }
+
+    [Fact]
+    public async Task FalhaDeConexaoMantemTentativaEPermiteReenvioComMesmaChave()
+    {
+        var handler = new ConnectionThenSuccessHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
+        var store = new MemoryStore();
+        var manager = new VendaAttemptManager(new VendasService(client), store);
+        var attempt = await manager.CriarAsync(Request());
+
+        var first = await manager.ReenviarAsync(attempt.IdempotencyKey);
+        var recovered = await manager.RecuperarAsync();
+        var second = await manager.ReenviarAsync(attempt.IdempotencyKey);
+
+        Assert.True(first.ResultUncertain);
+        Assert.True(first.PendingRetained);
+        Assert.NotNull(recovered);
+        Assert.Equal(attempt.IdempotencyKey, recovered.IdempotencyKey);
+        Assert.True(second.Confirmed);
+        Assert.Null(await manager.RecuperarAsync());
+        Assert.Equal(new[] { attempt.IdempotencyKey, attempt.IdempotencyKey }, handler.Keys);
+        Assert.Equal(handler.Bodies[0], handler.Bodies[1]);
     }
 
     private static RegistrarVendaRequest Request() => new()
@@ -68,6 +94,21 @@ public sealed class VendaAttemptManagerTests
         {
             _attempt = null;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ConnectionThenSuccessHandler : HttpMessageHandler
+    {
+        private int _calls;
+        public List<Guid> Keys { get; } = [];
+        public List<string> Bodies { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Keys.Add(Guid.Parse(request.Headers.GetValues("Idempotency-Key").Single()));
+            Bodies.Add(await request.Content!.ReadAsStringAsync(cancellationToken));
+            if (_calls++ == 0) throw new HttpRequestException("connection interrupted");
+            return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
 
