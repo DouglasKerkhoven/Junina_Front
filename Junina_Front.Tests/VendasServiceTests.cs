@@ -25,6 +25,7 @@ public sealed class VendasServiceTests
         Assert.NotNull(handler.LastRequest);
         Assert.Equal(HttpMethod.Post, handler.LastRequest.Method);
         Assert.Equal("/api/vendas", handler.LastRequest.RequestUri!.AbsolutePath);
+        Assert.True(Guid.TryParse(handler.LastRequest.Headers.GetValues("Idempotency-Key").Single(), out _));
 
         using var json = JsonDocument.Parse(handler.LastBody!);
         Assert.Equal(2, json.RootElement.GetProperty("formaId").GetInt32());
@@ -114,4 +115,13 @@ public sealed class VendasServiceTests
             return await send(request, cancellationToken);
         }
     }
+
+internal static class VendasServiceTestAdapter
+{
+    public static Task RegistrarVendaAsync(this VendasService service, RegistrarVendaRequest request)
+    {
+        return service.RegistrarVendaAsync(new PendingVendaAttempt(
+            Guid.NewGuid(), request, PendingVendaState.Submitted, DateTime.UtcNow));
+    }
+}
 }
