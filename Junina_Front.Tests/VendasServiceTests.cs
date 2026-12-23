@@ -115,13 +115,12 @@ public sealed class VendasServiceTests
             return await send(request, cancellationToken);
         }
     }
+}
 
 internal static class VendasServiceTestAdapter
 {
     public static Task RegistrarVendaAsync(this VendasService service, RegistrarVendaRequest request)
     {
-        return service.RegistrarVendaAsync(new PendingVendaAttempt(
-            Guid.NewGuid(), request, PendingVendaState.Submitted, DateTime.UtcNow));
+        return service.RegistrarVendaAsync(new PendingVendaAttempt(Guid.NewGuid(), request, PendingVendaState.Submitted, DateTime.UtcNow));
     }
-}
 }
