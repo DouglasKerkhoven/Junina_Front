@@ -30,7 +30,7 @@ public class VendasService
                 "Não foi possível confirmar o resultado da venda. A operação pode ter sido processada; reenvie a tentativa pendente com a mesma chave.",
                 null,
                 resultadoIncerto: true,
-                exception);
+                innerException: exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
