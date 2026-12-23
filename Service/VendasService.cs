@@ -27,7 +27,7 @@ public class VendasService
         catch (HttpRequestException exception)
         {
             throw new VendaApiException(
-                "Não foi possível confirmar o resultado da venda. A operação pode ter sido processada; reenvie a tentativa pendente com a mesma chave.",
+                "Não foi possível conectar e confirmar o resultado da venda. A operação pode ter sido processada; reenvie a tentativa pendente com a mesma chave.",
                 null,
                 resultadoIncerto: true,
                 innerException: exception);
