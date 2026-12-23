@@ -27,7 +27,7 @@ public class ItemService
         response.EnsureSuccessStatusCode();
     }
 
-    public async Task Excluir(int id, CancellationToken cancellationToken = default)
+    public async Task Desativar(int id, CancellationToken cancellationToken = default)
     {
         using var response = await _http.DeleteAsync($"api/item/id/{id}", cancellationToken);
         response.EnsureSuccessStatusCode();
