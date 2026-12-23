@@ -7,6 +7,17 @@ namespace curitibano.blazor.junino.Tests;
 public sealed class VendaAttemptManagerTests
 {
     [Fact]
+    public void BotaoReenvioIndividualPermaneceAtivoComTentativaRecuperavel()
+    {
+        var componentPath = Path.GetFullPath(Path.Combine(
+            AppContext.BaseDirectory, "../../../../Components/ItemBaixa.razor"));
+        var source = File.ReadAllText(componentPath);
+
+        Assert.Contains("disabled=\"@(!StorageLoaded || Enviando)\">Reenviar com a mesma chave", source);
+        Assert.Contains("Pending is not null || item is null", source);
+    }
+
+    [Fact]
     public async Task ResultadoIncertoMantemSnapshotEReenviaComMesmaChave()
     {
         var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
