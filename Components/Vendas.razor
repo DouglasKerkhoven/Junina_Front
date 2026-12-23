@@ -6,6 +6,19 @@
 @inject VendaAttemptManager Attempts
 
 <h2 class="mb-4">Registrar Venda</h2>
+@if (!StorageLoaded) { <div class="alert alert-info">Verificando tentativa pendente...</div> }
+@if (Pending is not null)
+{
+    <div class="alert alert-warning" role="alert">
+        Existe uma tentativa de venda pendente. Reenvie com a mesma chave para verificar o resultado.
+        @if (Pending.State == PendingVendaState.FalhaDefinitiva)
+        {
+            <p>@Pending.LastKnownError</p>
+            <button class="btn btn-outline-secondary" @onclick="DescartarTentativa">Descartar tentativa rejeitada</button>
+        }
+        else { <button class="btn btn-primary" @onclick="ReenviarTentativa" disabled="@Enviando">Reenviar tentativa</button> }
+    </div>
+}
 
 @if (!string.IsNullOrWhiteSpace(Erro))
 {
