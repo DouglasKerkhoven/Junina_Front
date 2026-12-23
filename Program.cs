@@ -13,12 +13,24 @@ public class Program
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
         var apiUrl = builder.Configuration["URL_JUNINA_API"]
+             ?? builder.Configuration["URL_JUNINA_API/"]
+             ?? Environment.GetEnvironmentVariable("URL_JUNINA_API")
              ?? Environment.GetEnvironmentVariable("URL_JUNINA_API/")
-             ?? "http://localhost:5000";
+             ?? "http://localhost:5000/";
 
-        builder.Services.AddScoped(sp => new HttpClient
+        if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var apiBaseAddress))
         {
-            BaseAddress = new Uri(apiUrl)
+            throw new InvalidOperationException("A configuração URL_JUNINA_API deve ser uma URL absoluta.");
+        }
+
+        if (!apiBaseAddress.AbsoluteUri.EndsWith("/", StringComparison.Ordinal))
+        {
+            apiBaseAddress = new Uri(apiBaseAddress.AbsoluteUri + "/");
+        }
+
+        builder.Services.AddScoped(_ => new HttpClient
+        {
+            BaseAddress = apiBaseAddress
         });
 
 
