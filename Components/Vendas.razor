@@ -95,7 +95,7 @@ else
             <p class="form-control-plaintext text-success fs-5">@TotalVenda.ToString("C", Cultura)</p>
         </div>
         <div class="col-md-4 d-flex align-items-end">
-            <button class="btn btn-primary w-100" @onclick="ConfirmarVenda" disabled="@Enviando">
+            <button class="btn btn-primary w-100" @onclick="ConfirmarVenda" disabled="@(!StorageLoaded || Pending is not null || Enviando)">
                 @if (Enviando)
                 {
                     <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
