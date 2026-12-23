@@ -3,9 +3,12 @@
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
 @inject VendasService VendasService
+@inject VendaAttemptManager Attempts
 @inject NavigationManager NavigationManager
 
 <h3 class="mb-3">Registrar Venda de Item</h3>
+@if (!StorageLoaded) { <div class="alert alert-info">Verificando tentativa pendente...</div> }
+@if (Pending is not null && !VendaConfirmada) { <div class="alert alert-warning">Há uma tentativa pendente. @if (Pending.State == PendingVendaState.FalhaDefinitiva) { <p>@Pending.LastKnownError</p><button class="btn btn-outline-secondary" @onclick="Descartar">Descartar</button> } else { <button class="btn btn-primary" @onclick="Reenviar" disabled="@(!StorageLoaded || Pending is not null || Enviando)">Reenviar com a mesma chave</button> }</div> }
 
 @if (VendaConfirmada)
 {
@@ -107,6 +110,16 @@ else
     private string? Erro { get; set; }
     private string? ErroCarregamento { get; set; }
     private string? AvisoAtualizacao { get; set; }
+    private PendingVendaAttempt? Pending { get; set; }
+    private bool StorageLoaded { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { Pending = await Attempts.RecuperarAsync(); }
+        catch { Erro = "Não foi possível ler a tentativa pendente desta sessão."; }
+        finally { StorageLoaded = true; StateHasChanged(); }
+    }
 
     protected override async Task OnInitializedAsync()
     {
