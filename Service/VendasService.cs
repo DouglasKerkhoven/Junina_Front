@@ -13,20 +13,32 @@ public class VendasService
         _http = http;
     }
 
-    public async Task RegistrarVendaAsync(RegistrarVendaRequest request, CancellationToken cancellationToken = default)
+    public async Task RegistrarVendaAsync(PendingVendaAttempt attempt, CancellationToken cancellationToken = default)
     {
         HttpResponseMessage response;
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/vendas");
+        request.Headers.Add("Idempotency-Key", attempt.IdempotencyKey.ToString("D"));
+        request.Content = JsonContent.Create(attempt.Request);
+
         try
         {
-            response = await _http.PostAsJsonAsync("api/vendas", request, cancellationToken);
+            response = await _http.SendAsync(request, cancellationToken);
         }
         catch (HttpRequestException exception)
         {
-            throw new VendaApiException("Não foi possível conectar ao serviço de vendas. Verifique a conexão e tente novamente.", null, exception);
+            throw new VendaApiException(
+                "Não foi possível confirmar o resultado da venda. A operação pode ter sido processada; reenvie a tentativa pendente com a mesma chave.",
+                null,
+                resultadoIncerto: true,
+                exception);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new VendaApiException("A comunicação com o serviço de vendas excedeu o tempo limite. Verifique o resultado antes de tentar novamente.", null, exception);
+            throw new VendaApiException(
+                "O tempo de resposta expirou. A venda pode ter sido processada; reenvie a tentativa pendente com a mesma chave.",
+                null,
+                resultadoIncerto: true,
+                exception);
         }
 
         using (response)
@@ -44,11 +56,13 @@ public class VendasService
                 {
                     HttpStatusCode.BadRequest => "Os dados da venda são inválidos. Confira a forma de pagamento e os itens.",
                     HttpStatusCode.NotFound => "Um ou mais itens da venda não foram encontrados.",
-                    HttpStatusCode.Conflict => "O estoque mudou ou é insuficiente. Atualize os itens e tente novamente.",
-                    _ => $"Não foi possível registrar a venda (HTTP {(int)response.StatusCode})."
+                    HttpStatusCode.Conflict => "O estoque mudou ou a chave já foi usada com outra venda. Confira a situação antes de iniciar outra operação.",
+                    _ => $"Não foi possível confirmar a venda (HTTP {(int)response.StatusCode}). Reenvie a tentativa pendente com a mesma chave."
                 };
 
-            throw new VendaApiException(message, response.StatusCode);
+            var resultadoIncerto = response.StatusCode is not (
+                HttpStatusCode.BadRequest or HttpStatusCode.NotFound or HttpStatusCode.Conflict);
+            throw new VendaApiException(message, response.StatusCode, resultadoIncerto);
         }
     }
 
