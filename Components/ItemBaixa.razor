@@ -72,7 +72,7 @@ else
                 </div>
 
                 <p>Total estimado: <strong>@((item.Valor * quantidadeVenda).ToString("C", Cultura))</strong></p>
-                <button class="btn btn-danger me-2" @onclick="ConfirmarVenda" disabled="@Enviando">
+                <button class="btn btn-danger me-2" @onclick="ConfirmarVenda" disabled="@(!StorageLoaded || Pending is not null || Enviando)">
                     @if (Enviando)
                     {
                         <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
