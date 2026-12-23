@@ -36,6 +36,8 @@ public class Program
 
         builder.Services.AddScoped<ItemService>(); 
         builder.Services.AddScoped<VendasService>();
+        builder.Services.AddScoped<IPendingVendaStore, SessionPendingVendaStore>();
+        builder.Services.AddScoped<VendaAttemptManager>();
 
 
         builder.Services.AddCors(options =>
