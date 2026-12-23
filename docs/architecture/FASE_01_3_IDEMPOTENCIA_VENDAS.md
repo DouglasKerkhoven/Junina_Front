@@ -14,7 +14,7 @@ O estado usa `sessionStorage`, por aba/sessão do navegador, sem adicionar pacot
 
 ## Testes e CI
 
-Os testes de `VendasService` verificam uma única requisição por venda, contrato JSON sem total calculado no cliente, header UUID e mensagens de erro do backend. O projeto de teste existente foi preservado. O run 30 do GitHub Actions para o commit `82286e926ab763dec93f8b094c5ca0e798515038` concluiu com sucesso: restore, build Release e os 6 testes existentes passaram. O build manteve o aviso CS8602 preexistente em `Components/Itens.razor` linha 65.
+Os testes de `VendasService` verificam uma única requisição por venda, contrato JSON sem total calculado no cliente, header UUID e mensagens de erro do backend. O projeto de teste existente foi preservado. O run 32 do GitHub Actions para o commit `286d5043660add7b6e130a7090eb71639c168296` concluiu com sucesso: restore, build Release e 8 testes passaram, incluindo dois testes do ciclo do gerenciador (reenvio com a mesma chave após resultado incerto e limpeza após conflito definitivo). O build manteve o aviso CS8602 preexistente em `Components/Itens.razor` linha 65.
 
 ## Pendências operacionais
 
