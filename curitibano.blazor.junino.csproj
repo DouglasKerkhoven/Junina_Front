@@ -6,4 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <ItemGroup>
+    <Compile Remove="Junina_Front.Tests/**/*.cs" />
+  </ItemGroup>
+
 </Project>
