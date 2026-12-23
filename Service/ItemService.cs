@@ -1,65 +1,49 @@
-﻿namespace curitibano.blazor.junino.Service
+using System.Net.Http.Json;
+
+namespace curitibano.blazor.junino.Service;
+
+public class ItemService
 {
-    public class ItemService
+    private readonly HttpClient _http;
+
+    public ItemService(HttpClient http)
     {
-        private readonly HttpClient _http;
-        private string url { get; set; } = Environment.GetEnvironmentVariable("URL_JUNINA_API/");
-        public ItemService(HttpClient http)
-        {
-            _http = http;
-        }
-
-        public async Task<List<Item>> ObterTodos()
-        {
-            return await _http.GetFromJsonAsync<List<Item>>($"{url}api/item");
-        }
-
-        public async Task<Item?> ObterPorId(int id)
-        {
-            return await _http.GetFromJsonAsync<Item>($"{url}api/item/id/{id}");
-        }
-
-        public async Task Adicionar(Item item)
-        {
-            await _http.PostAsJsonAsync($"{url}api/item", item);
-        }
-
-        public async Task Excluir(int id)
-        {
-            await _http.DeleteAsync($"{url}api/item/id/{id}");
-        }
-
-        public async Task Atualizar(Item item)
-        {
-            // PATCH requer o uso de HttpRequestMessage
-            await _http.PatchAsJsonAsync($"{url}api/item/id/{item.Id}", item);
-        }
-
-        public async Task DarBaixa(int id, int qtd,int pagamentoId)
-        {
-            /*var request = new HttpRequestMessage(HttpMethod.Patch, $"api/item/baixa/")
-            {
-                Content = JsonContent.Create(command)
-            };*/
-            await _http.PatchAsJsonAsync($"{url}api/item/baixa", new { ItemId = id , QtdVendida = qtd, FormaId = pagamentoId});
-
-
-
-        }
+        _http = http;
     }
 
-
-    public class Item
+    public async Task<List<Item>> ObterTodos(CancellationToken cancellationToken = default)
     {
-        public int Id { get; set; }
-        public string Descricao { get; set; } = string.Empty;
-        public decimal Valor { get; set; }
-        public int Quantidade { get; set; }
-
+        return await _http.GetFromJsonAsync<List<Item>>("api/item", cancellationToken) ?? [];
     }
 
-    public class BaixarItemCommand
+    public async Task<Item?> ObterPorId(int id, CancellationToken cancellationToken = default)
     {
-        public int Id { get; set; }
+        return await _http.GetFromJsonAsync<Item>($"api/item/id/{id}", cancellationToken);
     }
+
+    public async Task Adicionar(Item item, CancellationToken cancellationToken = default)
+    {
+        using var response = await _http.PostAsJsonAsync("api/item", item, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task Excluir(int id, CancellationToken cancellationToken = default)
+    {
+        using var response = await _http.DeleteAsync($"api/item/id/{id}", cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    public async Task Atualizar(Item item, CancellationToken cancellationToken = default)
+    {
+        using var response = await _http.PatchAsJsonAsync($"api/item/id/{item.Id}", item, cancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+}
+
+public class Item
+{
+    public int Id { get; set; }
+    public string Descricao { get; set; } = string.Empty;
+    public decimal Valor { get; set; }
+    public int Quantidade { get; set; }
 }
