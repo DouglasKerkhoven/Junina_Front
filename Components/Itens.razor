@@ -41,7 +41,7 @@ else
                         <p class="card-text">Quantidade: @item.Quantidade</p>
                         <p class="card-text text-success">Preço: @item.Valor.ToString("C")</p>
                         <a class="btn btn-warning btn-sm me-2" @onclick="() => AbrirModalEditar(item)">Editar</a>
-                        <a class="btn btn-danger btn-sm me-2" @onclick="() => ExcluirItem(item.Id)">Excluir</a>
+                        <button class="btn btn-danger btn-sm me-2" @onclick="() => PrepararDesativacao(item)" disabled="@desativando">Desativar</button>
                         <a class="btn btn-info btn-sm" href="/itens/baixa/@item.Id">Dar Baixa</a>
                     </div>
                 </div>
@@ -82,6 +82,27 @@ else
     </div>
 }
 
+@if (mostrarModalDesativar && itemParaDesativar is not null)
+{
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" role="dialog" aria-modal="true">
+        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Desativar item</h5></div>
+            <div class="modal-body">
+                <p>Confirma a desativação de <strong>@itemParaDesativar.Descricao</strong>?</p>
+                <p>O histórico de vendas será preservado.</p>
+                @if (!string.IsNullOrWhiteSpace(erroDesativacao)) { <div class="alert alert-danger">@erroDesativacao</div> }
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-secondary" @onclick="CancelarDesativacao" disabled="@desativando">Cancelar</button>
+                <button class="btn btn-danger" @onclick="ConfirmarDesativacao" disabled="@desativando">
+                    @if (desativando) { <span>Desativando...</span> } else { <span>Desativar</span> }
+                </button>
+            </div>
+        </div></div>
+    </div>
+}
+@if (!string.IsNullOrWhiteSpace(mensagemDesativacao)) { <div class="alert alert-success" role="status">@mensagemDesativacao</div> }
+
 @code {
     private List<Item>? itens;
     private bool mostrarFormularioAdicionar = false;
@@ -89,6 +110,11 @@ else
 
     private bool mostrarModalEditar = false;
     private Item? itemParaEditar;
+    private Item? itemParaDesativar;
+    private bool mostrarModalDesativar;
+    private bool desativando;
+    private string? erroDesativacao;
+    private string? mensagemDesativacao;
 
     protected override async Task OnInitializedAsync()
     {
@@ -142,9 +168,52 @@ else
         mostrarFormularioAdicionar = false;
     }
 
-    private async Task ExcluirItem(int id)
+    private void PrepararDesativacao(Item item)
     {
-        await ItemService.Excluir(id);
-        itens = await ItemService.ObterTodos();
+        if (desativando) return;
+        itemParaDesativar = item;
+        erroDesativacao = null;
+        mensagemDesativacao = null;
+        mostrarModalDesativar = true;
+    }
+
+    private void CancelarDesativacao()
+    {
+        if (desativando) return;
+        mostrarModalDesativar = false;
+        itemParaDesativar = null;
+        erroDesativacao = null;
+    }
+
+    private async Task ConfirmarDesativacao()
+    {
+        if (desativando || itemParaDesativar is null) return;
+        desativando = true;
+        erroDesativacao = null;
+        mensagemDesativacao = null;
+        try
+        {
+            await ItemService.Desativar(itemParaDesativar.Id);
+            itens = await ItemService.ObterTodos();
+            mensagemDesativacao = $"Item \"{itemParaDesativar.Descricao}\" desativado com sucesso.";
+            mostrarModalDesativar = false;
+            itemParaDesativar = null;
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            erroDesativacao = "O item não foi encontrado. Atualize a listagem e tente novamente.";
+        }
+        catch (HttpRequestException)
+        {
+            erroDesativacao = "Não foi possível desativar o item por falha de comunicação com o servidor.";
+        }
+        catch (Exception)
+        {
+            erroDesativacao = "Não foi possível desativar o item. Tente novamente.";
+        }
+        finally
+        {
+            desativando = false;
+        }
     }
 }
