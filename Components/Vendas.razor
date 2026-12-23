@@ -1,10 +1,19 @@
-﻿@page "/vendas"
+@page "/vendas"
 @using System.Globalization
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
-@inject NavigationManager NavigationManager
+@inject VendasService VendasService
 
 <h2 class="mb-4">Registrar Venda</h2>
+
+@if (!string.IsNullOrWhiteSpace(Erro))
+{
+    <div class="alert alert-danger" role="alert">@Erro</div>
+}
+@if (!string.IsNullOrWhiteSpace(AvisoAtualizacao))
+{
+    <div class="alert alert-warning" role="status">@AvisoAtualizacao</div>
+}
 
 @if (itensVenda == null)
 {
@@ -32,11 +41,12 @@ else
                 <tr>
                     <td>@item.Descricao</td>
                     <td>@item.Quantidade</td>
-                    <td>@item.Valor.ToString("C", CultureInfo.CreateSpecificCulture("pt-BR"))</td>
+                    <td>@item.Valor.ToString("C", Cultura)</td>
                     <td>
-                        <input type="number" class="form-control" min="0" max="@item.Quantidade" @bind="item.QuantidadeVenda" @oninput="CalcularTroco" />
+                        <input type="number" class="form-control" min="0" max="@item.Quantidade"
+                               @bind="item.QuantidadeVenda" @oninput="CalcularTroco" disabled="@Enviando" />
                     </td>
-                    <td>@((item.QuantidadeVenda * item.Valor).ToString("C", CultureInfo.CreateSpecificCulture("pt-BR")))</td>
+                    <td>@((item.QuantidadeVenda * item.Valor).ToString("C", Cultura))</td>
                 </tr>
             }
         </tbody>
@@ -44,8 +54,9 @@ else
 
     <div class="row g-3 align-items-end mb-3">
         <div class="col-md-6">
-            <label>Forma de Pagamento:</label>
-            <select class="form-select" @bind="PagamentoId">
+            <label for="formaPagamento" class="form-label">Forma de pagamento:</label>
+            <select id="formaPagamento" class="form-select" @bind="PagamentoId" disabled="@Enviando">
+                <option value="">Selecione a forma de pagamento</option>
                 <option value="1">Dinheiro</option>
                 <option value="2">Pix</option>
                 <option value="3">Débito</option>
@@ -54,37 +65,52 @@ else
         </div>
 
         <div class="col-md-6">
-            <label>Valor Recebido:</label>
-            <input type="number" step="0.01" class="form-control" @bind="ValorRecebido" @onblur="CalcularTroco" />
+            <label for="valorRecebido" class="form-label">Valor recebido:</label>
+            <input id="valorRecebido" type="number" step="0.01" class="form-control"
+                   @bind="ValorRecebido" @onblur="CalcularTroco" disabled="@Enviando" />
         </div>
     </div>
 
     <div class="row g-3 align-items-center">
         <div class="col-md-4">
             <label>Troco:</label>
-            <p class="form-control-plaintext text-success fs-5">@Troco.ToString("C", CultureInfo.CreateSpecificCulture("pt-BR"))</p>
+            <p class="form-control-plaintext text-success fs-5">@Troco.ToString("C", Cultura)</p>
         </div>
         <div class="col-md-4">
             <label>Total a pagar:</label>
-            <p class="form-control-plaintext text-success fs-5">@TotalVenda.ToString("C", CultureInfo.CreateSpecificCulture("pt-BR"))</p>
+            <p class="form-control-plaintext text-success fs-5">@TotalVenda.ToString("C", Cultura)</p>
         </div>
         <div class="col-md-4 d-flex align-items-end">
-            <button class="btn btn-primary w-100" @onclick="ConfirmarVenda">Confirmar Venda</button>
+            <button class="btn btn-primary w-100" @onclick="ConfirmarVenda" disabled="@Enviando">
+                @if (Enviando)
+                {
+                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                    <span>Registrando venda...</span>
+                }
+                else
+                {
+                    <span>Confirmar Venda</span>
+                }
+            </button>
         </div>
     </div>
 }
 
 @if (MostrarModal)
 {
-    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);">
+    <div class="modal fade show d-block" style="background-color: rgba(0,0,0,0.5);" role="dialog" aria-modal="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
                 <div class="modal-header">
                     <h5 class="modal-title">Venda Efetuada</h5>
-                    <button type="button" class="btn-close" @onclick="FecharModal"></button>
+                    <button type="button" class="btn-close" @onclick="FecharModal" aria-label="Fechar"></button>
                 </div>
                 <div class="modal-body">
                     <p>A venda foi registrada com sucesso!</p>
+                    @if (!string.IsNullOrWhiteSpace(AvisoAtualizacao))
+                    {
+                        <p class="text-warning">@AvisoAtualizacao</p>
+                    }
                 </div>
                 <div class="modal-footer">
                     <button class="btn btn-success" @onclick="FecharModal">OK</button>
@@ -95,65 +121,127 @@ else
 }
 
 @code {
+    private static readonly CultureInfo Cultura = CultureInfo.CreateSpecificCulture("pt-BR");
     private List<ItemVendaViewModel>? itensVenda;
     private decimal Troco { get; set; }
     private decimal ValorRecebido { get; set; }
     private decimal TotalVenda => itensVenda?.Sum(i => i.QuantidadeVenda * i.Valor) ?? 0;
-    private int PagamentoId { get; set; }
-    private bool MostrarModal { get; set; } = false;
+    private int? PagamentoId { get; set; }
+    private bool MostrarModal { get; set; }
+    private bool Enviando { get; set; }
+    private string? Erro { get; set; }
+    private string? AvisoAtualizacao { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        var itens = await ItemService.ObterTodos();
-        itensVenda = itens?.Select(i => new ItemVendaViewModel
-            {
-                Id = i.Id,
-                Descricao = i.Descricao,
-                Valor = i.Valor,
-                Quantidade = i.Quantidade
-            }).ToList();
+        await AtualizarEstoqueAsync();
     }
 
     private void CalcularTroco()
     {
-        Troco = ValorRecebido - TotalVenda;
-        if (Troco < 0) Troco = 0;
+        Troco = Math.Max(0, ValorRecebido - TotalVenda);
     }
 
     private async Task ConfirmarVenda()
     {
-        if (itensVenda == null) return;
-
-        foreach (var item in itensVenda.Where(i => i.QuantidadeVenda > 0))
+        if (Enviando)
         {
-            var command = new BaixarItemCommand
-                {
-                    ItemId = item.Id,
-                    QtdVendida = item.QuantidadeVenda,
-                    FormaId = PagamentoId
-                };
-
-            await ItemService.DarBaixa(item.Id, item.QuantidadeVenda, PagamentoId);
+            return;
         }
 
-        MostrarModal = true;
+        Erro = null;
+        AvisoAtualizacao = null;
+
+        if (itensVenda is null)
+        {
+            Erro = "Os itens ainda estão sendo carregados. Tente novamente em instantes.";
+            return;
+        }
+
+        if (itensVenda.Any(item => item.QuantidadeVenda < 0))
+        {
+            Erro = "A quantidade de cada item deve ser maior ou igual a zero.";
+            return;
+        }
+
+        if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value))
+        {
+            Erro = "Selecione uma forma de pagamento.";
+            return;
+        }
+
+        var itens = itensVenda
+            .Where(item => item.QuantidadeVenda > 0)
+            .Select(item => new RegistrarVendaItemRequest
+            {
+                ItemId = item.Id,
+                Quantidade = item.QuantidadeVenda
+            })
+            .ToList();
+
+        if (itens.Count == 0)
+        {
+            Erro = "Informe uma quantidade maior que zero para pelo menos um item.";
+            return;
+        }
+
+        Enviando = true;
+        try
+        {
+            await VendasService.RegistrarVendaAsync(new RegistrarVendaRequest
+            {
+                FormaId = PagamentoId.Value,
+                Itens = itens
+            });
+
+            // A resposta do POST confirmou a venda; a falha abaixo é apenas atualização visual.
+            foreach (var item in itensVenda)
+            {
+                item.QuantidadeVenda = 0;
+            }
+            PagamentoId = null;
+            ValorRecebido = 0;
+            Troco = 0;
+            MostrarModal = true;
+
+            try
+            {
+                await AtualizarEstoqueAsync();
+            }
+            catch
+            {
+                AvisoAtualizacao = "A venda foi registrada, mas não foi possível atualizar o estoque exibido. Atualize a página antes de uma nova venda.";
+            }
+        }
+        catch (VendaApiException exception)
+        {
+            Erro = exception.Message;
+        }
+        catch (Exception)
+        {
+            Erro = "Não foi possível confirmar o resultado da venda. Consulte as vendas registradas antes de tentar novamente.";
+        }
+        finally
+        {
+            Enviando = false;
+        }
     }
 
-    private async Task FecharModal()
+    private async Task AtualizarEstoqueAsync()
+    {
+        var itens = await ItemService.ObterTodos();
+        itensVenda = itens.Select(item => new ItemVendaViewModel
+        {
+            Id = item.Id,
+            Descricao = item.Descricao,
+            Valor = item.Valor,
+            Quantidade = item.Quantidade
+        }).ToList();
+    }
+
+    private void FecharModal()
     {
         MostrarModal = false;
-        ValorRecebido = 0;
-        Troco = 0;
-        PagamentoId = 0;
-
-        var itens = await ItemService.ObterTodos();
-        itensVenda = itens?.Select(i => new ItemVendaViewModel
-            {
-                Id = i.Id,
-                Descricao = i.Descricao,
-                Valor = i.Valor,
-                Quantidade = i.Quantidade
-            }).ToList();
     }
 
     public class ItemVendaViewModel
@@ -162,13 +250,6 @@ else
         public string Descricao { get; set; } = string.Empty;
         public int Quantidade { get; set; }
         public decimal Valor { get; set; }
-        public int QuantidadeVenda { get; set; } = 0;
-    }
-
-    public class BaixarItemCommand
-    {
-        public int ItemId { get; set; }
-        public int QtdVendida { get; set; }
-        public int FormaId { get; set; }
+        public int QuantidadeVenda { get; set; }
     }
 }
