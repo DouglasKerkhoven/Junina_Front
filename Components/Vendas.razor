@@ -3,6 +3,7 @@
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
 @inject VendasService VendasService
+@inject VendaAttemptManager Attempts
 
 <h2 class="mb-4">Registrar Venda</h2>
 
@@ -55,7 +56,7 @@ else
     <div class="row g-3 align-items-end mb-3">
         <div class="col-md-6">
             <label for="formaPagamento" class="form-label">Forma de pagamento:</label>
-            <select id="formaPagamento" class="form-select" @bind="PagamentoId" disabled="@Enviando">
+            <select id="formaPagamento" class="form-select" @bind="PagamentoId" disabled="@(!StorageLoaded || Pending is not null || Enviando)">
                 <option value="">Selecione a forma de pagamento</option>
                 <option value="1">Dinheiro</option>
                 <option value="2">Pix</option>
@@ -131,10 +132,17 @@ else
     private bool Enviando { get; set; }
     private string? Erro { get; set; }
     private string? AvisoAtualizacao { get; set; }
+    private PendingVendaAttempt? Pending { get; set; }
+    private bool StorageLoaded { get; set; }
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => await AtualizarEstoqueAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        await AtualizarEstoqueAsync();
+        if (!firstRender) return;
+        try { Pending = await Attempts.RecuperarAsync(); }
+        catch { Erro = "Não foi possível ler a tentativa pendente desta sessão."; }
+        finally { StorageLoaded = true; StateHasChanged(); }
     }
 
     private void CalcularTroco()
@@ -144,87 +152,53 @@ else
 
     private async Task ConfirmarVenda()
     {
-        if (Enviando)
-        {
-            return;
-        }
-
-        Erro = null;
-        AvisoAtualizacao = null;
-
-        if (itensVenda is null)
-        {
-            Erro = "Os itens ainda estão sendo carregados. Tente novamente em instantes.";
-            return;
-        }
-
-        if (itensVenda.Any(item => item.QuantidadeVenda < 0))
-        {
-            Erro = "A quantidade de cada item deve ser maior ou igual a zero.";
-            return;
-        }
-
+        if (Enviando || !StorageLoaded || Pending is not null || itensVenda is null) return;
+        Erro = AvisoAtualizacao = null;
         if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value))
-        {
-            Erro = "Selecione uma forma de pagamento.";
-            return;
-        }
-
-        var itens = itensVenda
-            .Where(item => item.QuantidadeVenda > 0)
-            .Select(item => new RegistrarVendaItemRequest
-            {
-                ItemId = item.Id,
-                Quantidade = item.QuantidadeVenda
-            })
-            .ToList();
-
-        if (itens.Count == 0)
-        {
-            Erro = "Informe uma quantidade maior que zero para pelo menos um item.";
-            return;
-        }
-
+        { Erro = "Selecione uma forma de pagamento."; return; }
+        var linhas = itensVenda.Where(x => x.QuantidadeVenda > 0)
+            .Select(x => new RegistrarVendaItemRequest { ItemId = x.Id, Quantidade = x.QuantidadeVenda }).ToArray();
+        if (linhas.Length == 0) { Erro = "Informe uma quantidade maior que zero para pelo menos um item."; return; }
         Enviando = true;
         try
         {
-            await VendasService.RegistrarVendaAsync(new RegistrarVendaRequest
-            {
-                FormaId = PagamentoId.Value,
-                Itens = itens
-            });
+            Pending = await Attempts.CriarAsync(new RegistrarVendaRequest { FormaId = PagamentoId.Value, Itens = linhas });
+            await EnviarPendente();
+        }
+        catch (Exception) { Erro ??= "Não foi possível salvar a tentativa. A venda não foi enviada."; }
+        finally { Enviando = false; }
+    }
 
-            // A resposta do POST confirmou a venda; a falha abaixo é apenas atualização visual.
-            foreach (var item in itensVenda)
-            {
-                item.QuantidadeVenda = 0;
-            }
-            PagamentoId = null;
-            ValorRecebido = 0;
-            Troco = 0;
+    private async Task ReenviarTentativa()
+    {
+        if (Pending is null || Enviando) return;
+        Enviando = true;
+        try { await EnviarPendente(); }
+        finally { Enviando = false; }
+    }
+
+    private async Task EnviarPendente()
+    {
+        var result = await Attempts.ReenviarAsync(Pending!.IdempotencyKey);
+        Pending = await Attempts.RecuperarAsync();
+        if (result.Confirmed)
+        {
             MostrarModal = true;
+            AvisoAtualizacao = result.Warning;
+            foreach (var item in itensVenda ?? []) item.QuantidadeVenda = 0;
+            PagamentoId = null;
+            ValorRecebido = Troco = 0;
+            try { await AtualizarEstoqueAsync(); }
+            catch { AvisoAtualizacao = "A venda foi confirmada, mas não foi possível atualizar o estoque exibido."; }
+        }
+        else { Erro = result.Message; AvisoAtualizacao = result.Warning; }
+    }
 
-            try
-            {
-                await AtualizarEstoqueAsync();
-            }
-            catch
-            {
-                AvisoAtualizacao = "A venda foi registrada, mas não foi possível atualizar o estoque exibido. Atualize a página antes de uma nova venda.";
-            }
-        }
-        catch (VendaApiException exception)
-        {
-            Erro = exception.Message;
-        }
-        catch (Exception)
-        {
-            Erro = "Não foi possível confirmar o resultado da venda. Consulte as vendas registradas antes de tentar novamente.";
-        }
-        finally
-        {
-            Enviando = false;
-        }
+    private async Task DescartarTentativa()
+    {
+        await Attempts.LimparAsync();
+        Pending = null;
+        Erro = AvisoAtualizacao = null;
     }
 
     private async Task AtualizarEstoqueAsync()
