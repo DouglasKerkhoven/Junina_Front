@@ -44,3 +44,6 @@ jobs:
 
       - name: Build solution
         run: dotnet build curitibano.blazor.junino.sln --configuration Release --no-restore
+
+      - name: Run frontend tests
+        run: dotnet test curitibano.blazor.junino.sln --configuration Release --no-build
