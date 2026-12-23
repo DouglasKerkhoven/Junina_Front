@@ -126,79 +126,48 @@ else
 
     private async Task ConfirmarVenda()
     {
-        if (Enviando || VendaConfirmada)
-        {
-            return;
-        }
-
+        if (Enviando || !StorageLoaded || Pending is not null || item is null) return;
         Erro = null;
-        if (item is null)
-        {
-            Erro = "O item não está disponível.";
-            return;
-        }
-
-        if (quantidadeVenda <= 0)
-        {
-            Erro = "Informe uma quantidade maior que zero.";
-            return;
-        }
-
-        if (quantidadeVenda > item.Quantidade)
-        {
-            Erro = "A quantidade informada excede o estoque exibido.";
-            return;
-        }
-
-        if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value))
-        {
-            Erro = "Selecione uma forma de pagamento.";
-            return;
-        }
-
+        if (quantidadeVenda <= 0 || quantidadeVenda > item.Quantidade) { Erro = "Confira a quantidade informada."; return; }
+        if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value)) { Erro = "Selecione uma forma de pagamento."; return; }
         Enviando = true;
         try
         {
-            await VendasService.RegistrarVendaAsync(new RegistrarVendaRequest
+            Pending = await Attempts.CriarAsync(new RegistrarVendaRequest
             {
                 FormaId = PagamentoId.Value,
-                Itens = new[]
-                {
-                    new RegistrarVendaItemRequest
-                    {
-                        ItemId = item.Id,
-                        Quantidade = quantidadeVenda
-                    }
-                }
+                Itens = new[] { new RegistrarVendaItemRequest { ItemId = item.Id, Quantidade = quantidadeVenda } }
             });
+            await ReenviarPendente();
+        }
+        catch (Exception) { Erro ??= "Não foi possível salvar a tentativa. A venda não foi enviada."; }
+        finally { Enviando = false; }
+    }
 
-            // O POST confirmou a venda. Uma falha de refresh não invalida essa confirmação.
-            VendaConfirmada = true;
-            try
-            {
-                item = await ItemService.ObterPorId(item.Id);
-                if (item is null)
-                {
-                    AvisoAtualizacao = "A venda foi registrada, mas o item não foi retornado na atualização da tela.";
-                }
-            }
-            catch (Exception)
-            {
-                AvisoAtualizacao = "A venda foi registrada, mas não foi possível atualizar o estoque exibido. Atualize a página antes de uma nova venda.";
-            }
-        }
-        catch (VendaApiException exception)
-        {
-            Erro = exception.Message;
-        }
-        catch (Exception)
-        {
-            Erro = "Não foi possível confirmar o resultado da venda. Consulte as vendas registradas antes de tentar novamente.";
-        }
-        finally
-        {
-            Enviando = false;
-        }
+    private async Task Reenviar()
+    {
+        if (Pending is null || Enviando) return;
+        Enviando = true;
+        try { await ReenviarPendente(); }
+        finally { Enviando = false; }
+    }
+
+    private async Task ReenviarPendente()
+    {
+        var result = await Attempts.ReenviarAsync(Pending!.IdempotencyKey);
+        Pending = await Attempts.RecuperarAsync();
+        if (!result.Confirmed) { Erro = result.Message; AvisoAtualizacao = result.Warning; return; }
+        VendaConfirmada = true;
+        AvisoAtualizacao = result.Warning;
+        try { item = await ItemService.ObterPorId(item!.Id); }
+        catch { AvisoAtualizacao = "A venda foi confirmada, mas não foi possível atualizar o estoque exibido."; }
+    }
+
+    private async Task Descartar()
+    {
+        await Attempts.LimparAsync();
+        Pending = null;
+        Erro = null;
     }
 
     private void IrParaItens()
