@@ -1,22 +1,49 @@
-﻿@page "/itens/baixa/{id:int}"
+@page "/itens/baixa/{id:int}"
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
+@inject VendasService VendasService
 @inject NavigationManager NavigationManager
 
 <h3 class="mb-3">Registrar Venda de Item</h3>
 
-@if (item == null)
+@if (VendaConfirmada)
+{
+    <div class="alert alert-success" role="status">
+        <strong>Venda registrada com sucesso.</strong>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(AvisoAtualizacao))
+    {
+        <div class="alert alert-warning" role="alert">@AvisoAtualizacao</div>
+    }
+    <button class="btn btn-primary" @onclick="IrParaItens">Continuar para itens</button>
+}
+else if (Carregando)
 {
     <p class="text-muted">A carregar item...</p>
 }
+else if (!string.IsNullOrWhiteSpace(ErroCarregamento))
+{
+    <div class="alert alert-danger" role="alert">@ErroCarregamento</div>
+    <a class="btn btn-secondary" href="/itens">Voltar</a>
+}
+else if (item == null)
+{
+    <div class="alert alert-warning" role="alert">Item não encontrado.</div>
+    <a class="btn btn-secondary" href="/itens">Voltar</a>
+}
 else
 {
+    @if (!string.IsNullOrWhiteSpace(Erro))
+    {
+        <div class="alert alert-danger" role="alert">@Erro</div>
+    }
+
     <div class="card mb-3">
         <div class="card-body">
             <h5 class="card-title">@item.Descricao</h5>
             <p class="card-text">Estoque disponível: @item.Quantidade</p>
 
-            @if (item.Quantidade == 0)
+            @if (item.Quantidade <= 0)
             {
                 <p class="text-danger">Sem estoque disponível para venda.</p>
                 <a class="btn btn-secondary" href="/itens">Voltar</a>
@@ -25,11 +52,33 @@ else
             {
                 <div class="mb-3">
                     <label for="quantidade" class="form-label">Quantidade a vender:</label>
-                    <input type="number" id="quantidade" class="form-control" min="1" max="@item.Quantidade" @bind="quantidadeVenda" />
+                    <input type="number" id="quantidade" class="form-control" min="1" max="@item.Quantidade"
+                           @bind="quantidadeVenda" disabled="@Enviando" />
                 </div>
-                <p>Total: <strong>@(item.Valor * quantidadeVenda):C</strong></p>
 
-                <button class="btn btn-danger me-2" @onclick="ConfirmarBaixa">Confirmar Venda</button>
+                <div class="mb-3">
+                    <label for="formaPagamento" class="form-label">Forma de pagamento:</label>
+                    <select id="formaPagamento" class="form-select" @bind="PagamentoId" disabled="@Enviando">
+                        <option value="">Selecione a forma de pagamento</option>
+                        <option value="1">Dinheiro</option>
+                        <option value="2">Pix</option>
+                        <option value="3">Débito</option>
+                        <option value="4">Crédito</option>
+                    </select>
+                </div>
+
+                <p>Total estimado: <strong>@((item.Valor * quantidadeVenda).ToString("C", Cultura))</strong></p>
+                <button class="btn btn-danger me-2" @onclick="ConfirmarVenda" disabled="@Enviando">
+                    @if (Enviando)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        <span>Registrando venda...</span>
+                    }
+                    else
+                    {
+                        <span>Confirmar Venda</span>
+                    }
+                </button>
                 <a class="btn btn-secondary" href="/itens">Cancelar</a>
             }
         </div>
@@ -38,40 +87,121 @@ else
     @if (quantidadeVenda > 0)
     {
         <div class="alert alert-info">
-            <strong>Resumo:</strong> Venda de @quantidadeVenda unidade(s) do item <strong>@item.Descricao</strong> totalizando <strong>@(item.Valor * quantidadeVenda)</strong>.
+            <strong>Resumo:</strong> Venda de @quantidadeVenda unidade(s) do item <strong>@item.Descricao</strong>
+            totalizando <strong>@((item.Valor * quantidadeVenda).ToString("C", Cultura))</strong>.
         </div>
     }
 }
 
 @code {
+    private static readonly CultureInfo Cultura = CultureInfo.CreateSpecificCulture("pt-BR");
+
     [Parameter] public int id { get; set; }
     private Item? item;
     private int quantidadeVenda = 1;
+    private int? PagamentoId { get; set; }
+    private bool Carregando { get; set; } = true;
+    private bool Enviando { get; set; }
+    private bool VendaConfirmada { get; set; }
+    private string? Erro { get; set; }
+    private string? ErroCarregamento { get; set; }
+    private string? AvisoAtualizacao { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
-        item = await ItemService.ObterPorId(id);
+        try
+        {
+            item = await ItemService.ObterPorId(id);
+        }
+        catch (Exception)
+        {
+            ErroCarregamento = "Não foi possível carregar o item. Verifique a conexão e tente novamente.";
+        }
+        finally
+        {
+            Carregando = false;
+        }
     }
 
-    private async Task ConfirmarBaixa()
+    private async Task ConfirmarVenda()
     {
-        if (item != null && item.Quantidade >= quantidadeVenda)
+        if (Enviando || VendaConfirmada)
         {
-            var command = new BaixarItemCommand
-                {
-                    ItemId = item.Id,
-                    QtdVendida = quantidadeVenda
-                };
-
-            await ItemService.DarBaixa(item.Id, quantidadeVenda,0);
+            return;
         }
 
-        NavigationManager.NavigateTo("/itens");
+        Erro = null;
+        if (item is null)
+        {
+            Erro = "O item não está disponível.";
+            return;
+        }
+
+        if (quantidadeVenda <= 0)
+        {
+            Erro = "Informe uma quantidade maior que zero.";
+            return;
+        }
+
+        if (quantidadeVenda > item.Quantidade)
+        {
+            Erro = "A quantidade informada excede o estoque exibido.";
+            return;
+        }
+
+        if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value))
+        {
+            Erro = "Selecione uma forma de pagamento.";
+            return;
+        }
+
+        Enviando = true;
+        try
+        {
+            await VendasService.RegistrarVendaAsync(new RegistrarVendaRequest
+            {
+                FormaId = PagamentoId.Value,
+                Itens = new[]
+                {
+                    new RegistrarVendaItemRequest
+                    {
+                        ItemId = item.Id,
+                        Quantidade = quantidadeVenda
+                    }
+                }
+            });
+
+            // O POST confirmou a venda. Uma falha de refresh não invalida essa confirmação.
+            VendaConfirmada = true;
+            try
+            {
+                item = await ItemService.ObterPorId(item.Id);
+                if (item is null)
+                {
+                    AvisoAtualizacao = "A venda foi registrada, mas o item não foi retornado na atualização da tela.";
+                }
+            }
+            catch (Exception)
+            {
+                AvisoAtualizacao = "A venda foi registrada, mas não foi possível atualizar o estoque exibido. Atualize a página antes de uma nova venda.";
+            }
+        }
+        catch (VendaApiException exception)
+        {
+            Erro = exception.Message;
+        }
+        catch (Exception)
+        {
+            Erro = "Não foi possível confirmar o resultado da venda. Consulte as vendas registradas antes de tentar novamente.";
+        }
+        finally
+        {
+            Enviando = false;
+        }
     }
 
-    public class BaixarItemCommand
+    private void IrParaItens()
     {
-        public int ItemId { get; set; }
-        public int QtdVendida { get; set; }
+        NavigationManager.NavigateTo("/itens");
     }
 }
