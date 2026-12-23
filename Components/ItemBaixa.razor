@@ -8,7 +8,7 @@
 
 <h3 class="mb-3">Registrar Venda de Item</h3>
 @if (!StorageLoaded) { <div class="alert alert-info">Verificando tentativa pendente...</div> }
-@if (Pending is not null && !VendaConfirmada) { <div class="alert alert-warning">Há uma tentativa pendente. @if (Pending.State == PendingVendaState.FalhaDefinitiva) { <p>@Pending.LastKnownError</p><button class="btn btn-outline-secondary" @onclick="Descartar">Descartar</button> } else { <button class="btn btn-primary" @onclick="Reenviar" disabled="@(!StorageLoaded || Pending is not null || Enviando)">Reenviar com a mesma chave</button> }</div> }
+@if (Pending is not null && !VendaConfirmada) { <div class="alert alert-warning">Há uma tentativa pendente. @if (Pending.State == PendingVendaState.FalhaDefinitiva) { <p>@Pending.LastKnownError</p><button class="btn btn-outline-secondary" @onclick="Descartar">Descartar</button> } else { <button class="btn btn-primary" @onclick="Reenviar" disabled="@(!StorageLoaded || Enviando)">Reenviar com a mesma chave</button> }</div> }
 
 @if (VendaConfirmada)
 {
