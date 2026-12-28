@@ -111,6 +111,12 @@ public static class FrontendSecurity
             options.Scope.Add("openid");
             options.Scope.Add("profile");
             if (!string.IsNullOrWhiteSpace(settings.ApiScope)) options.Scope.Add(settings.ApiScope);
+            options.Events.OnRedirectToIdentityProvider = context =>
+            {
+                if (context.Properties.Items.ContainsKey("junina:reauthenticate"))
+                    context.ProtocolMessage.Prompt = "login";
+                return Task.CompletedTask;
+            };
             options.Events.OnTokenValidated = context =>
             {
                 if (context.Principal?.Identity is not ClaimsIdentity identity
@@ -162,8 +168,10 @@ public static class FrontendSecurity
                     context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
                     return;
                 }
-                await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme,
-                    new AuthenticationProperties { RedirectUri = "/" });
+                var properties = new AuthenticationProperties { RedirectUri = "/" };
+                if (string.Equals(context.Request.Query["reauthenticate"].ToString(), "true", StringComparison.OrdinalIgnoreCase))
+                    properties.Items["junina:reauthenticate"] = "true";
+                await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme, properties);
                 return;
             }
             await next(context);
