@@ -1,5 +1,7 @@
 using curitibano.blazor.junino.Components;
 using curitibano.blazor.junino.Service;
+using curitibano.blazor.junino.Security;
+using Microsoft.AspNetCore.Components.Authorization;
 
 namespace curitibano.blazor.junino;
 
@@ -12,6 +14,8 @@ public class Program
         // Add services to the container.
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
+        builder.Services.AddCascadingAuthenticationState();
+        builder.Services.AddFrontendSecurity(builder.Configuration, builder.Environment);
         var apiUrl = builder.Configuration["URL_JUNINA_API"]
              ?? builder.Configuration["URL_JUNINA_API/"]
              ?? Environment.GetEnvironmentVariable("URL_JUNINA_API")
@@ -28,9 +32,19 @@ public class Program
             apiBaseAddress = new Uri(apiBaseAddress.AbsoluteUri + "/");
         }
 
-        builder.Services.AddScoped(_ => new HttpClient
+        if (apiBaseAddress.Scheme != Uri.UriSchemeHttps
+            && !(builder.Environment.IsDevelopment() && apiBaseAddress.Scheme == Uri.UriSchemeHttp && apiBaseAddress.IsLoopback))
+            throw new InvalidOperationException("A API deve usar HTTPS. HTTP é permitido apenas em loopback durante desenvolvimento.");
+
+        builder.Services.AddScoped(services =>
         {
-            BaseAddress = apiBaseAddress
+            var handler = new CircuitBearerHandler(
+                services.GetRequiredService<AuthenticationStateProvider>(),
+                services.GetRequiredService<UserTokenStore>(), apiBaseAddress)
+            {
+                InnerHandler = new HttpClientHandler { AllowAutoRedirect = false }
+            };
+            return new HttpClient(handler) { BaseAddress = apiBaseAddress };
         });
 
 
@@ -67,11 +81,16 @@ public class Program
 
         app.UseHttpsRedirection();
 
+        app.UseAuthentication();
+        app.UseAuthorization();
         app.UseAntiforgery();
+
+        app.MapAccountEndpoints();
 
         app.MapStaticAssets();
         app.MapRazorComponents<App>()
-            .AddInteractiveServerRenderMode();
+            .AddInteractiveServerRenderMode()
+            .RequireAuthorization();
 
         app.Run();
     }

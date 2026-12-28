@@ -18,6 +18,13 @@
                     <a class="nav-link" href="/relatorio-vendas">Relatório de Vendas</a>
                 </li>
             </ul>
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-light" href="/account/login" data-enhance-nav="false">Renovar sessão</a>
+                <form method="post" action="/account/logout" data-enhance="false">
+                    <AntiforgeryToken />
+                    <button class="btn btn-outline-light" type="submit">Sair</button>
+                </form>
+            </div>
         </div>
     </div>
 </nav>
