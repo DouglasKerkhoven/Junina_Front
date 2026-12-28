@@ -29,6 +29,19 @@
     </div>
 </nav>
 
-<main class="container">
+<main class="container" data-interactive="@(interactive ? "true" : "false")">
     @Body
 </main>
+
+@code {
+    private bool interactive;
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            interactive = true;
+            StateHasChanged();
+        }
+    }
+}
