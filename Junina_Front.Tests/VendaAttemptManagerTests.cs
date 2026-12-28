@@ -23,7 +23,7 @@ public sealed class VendaAttemptManagerTests
         var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
         var store = new MemoryStore();
-        var manager = new VendaAttemptManager(new VendasService(client), store);
+        var manager = new VendaAttemptManager(new VendasService(client), store, new TestSaleIdentity());
         var attempt = await manager.CriarAsync(Request());
 
         var first = await manager.ReenviarAsync(attempt.IdempotencyKey);
@@ -52,7 +52,7 @@ public sealed class VendaAttemptManagerTests
         var handler = new SequenceHandler(status);
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
         var store = new MemoryStore();
-        var manager = new VendaAttemptManager(new VendasService(client), store);
+        var manager = new VendaAttemptManager(new VendasService(client), store, new TestSaleIdentity());
         var attempt = await manager.CriarAsync(Request());
 
         var result = await manager.ReenviarAsync(attempt.IdempotencyKey);
@@ -69,7 +69,7 @@ public sealed class VendaAttemptManagerTests
         var handler = new ConnectionThenSuccessHandler();
         using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
         var store = new MemoryStore();
-        var manager = new VendaAttemptManager(new VendasService(client), store);
+        var manager = new VendaAttemptManager(new VendasService(client), store, new TestSaleIdentity());
         var attempt = await manager.CriarAsync(Request());
 
         var first = await manager.ReenviarAsync(attempt.IdempotencyKey);
@@ -86,11 +86,36 @@ public sealed class VendaAttemptManagerTests
         Assert.Equal(handler.Bodies[0], handler.Bodies[1]);
     }
 
+    [Fact]
+    public async Task AnotherUserCannotReplayOrReplacePendingSale()
+    {
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, HttpStatusCode.OK);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
+        var store = new MemoryStore();
+        var identity = new TestSaleIdentity();
+        var manager = new VendaAttemptManager(new VendasService(client), store, identity);
+        var attempt = await manager.CriarAsync(Request());
+        Assert.True((await manager.ReenviarAsync(attempt.IdempotencyKey)).ResultUncertain);
+        identity.Owner = "issuer:user-b";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.RecuperarAsync());
+        await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ReenviarAsync(attempt.IdempotencyKey));
+        Assert.Single(handler.Keys);
+        identity.Owner = "issuer:user-a";
+        Assert.True((await manager.ReenviarAsync(attempt.IdempotencyKey)).Confirmed);
+        Assert.Equal(new[] { attempt.IdempotencyKey, attempt.IdempotencyKey }, handler.Keys);
+    }
+
     private static RegistrarVendaRequest Request() => new()
     {
         FormaId = 2,
         Itens = new[] { new RegistrarVendaItemRequest { ItemId = 41, Quantidade = 3 } }
     };
+
+    private sealed class TestSaleIdentity : IPendingSaleIdentity
+    {
+        public string Owner { get; set; } = "issuer:user-a";
+        public Task<string> GetAsync() => Task.FromResult(Owner);
+    }
 
     private sealed class MemoryStore : IPendingVendaStore
     {

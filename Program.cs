@@ -27,6 +27,9 @@ public class Program
             throw new InvalidOperationException("A configuração URL_JUNINA_API deve ser uma URL absoluta.");
         }
 
+        if (apiBaseAddress.UserInfo.Length != 0 || apiBaseAddress.Query.Length != 0 || apiBaseAddress.Fragment.Length != 0)
+            throw new InvalidOperationException("A URL da API não pode conter credenciais, query ou fragmento.");
+
         if (!apiBaseAddress.AbsoluteUri.EndsWith("/", StringComparison.Ordinal))
         {
             apiBaseAddress = new Uri(apiBaseAddress.AbsoluteUri + "/");
@@ -42,7 +45,7 @@ public class Program
                 services.GetRequiredService<AuthenticationStateProvider>(),
                 services.GetRequiredService<UserTokenStore>(), apiBaseAddress)
             {
-                InnerHandler = new HttpClientHandler { AllowAutoRedirect = false }
+                InnerHandler = CircuitBearerHandler.CreateTransport()
             };
             return new HttpClient(handler) { BaseAddress = apiBaseAddress };
         });
@@ -50,6 +53,7 @@ public class Program
 
         builder.Services.AddScoped<ItemService>(); 
         builder.Services.AddScoped<VendasService>();
+        builder.Services.AddScoped<IPendingSaleIdentity, CircuitSaleIdentity>();
         builder.Services.AddScoped<IPendingVendaStore, SessionPendingVendaStore>();
         builder.Services.AddScoped<VendaAttemptManager>();
 

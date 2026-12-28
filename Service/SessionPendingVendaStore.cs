@@ -12,19 +12,26 @@ public interface IPendingVendaStore
 
 public sealed class SessionPendingVendaStore : IPendingVendaStore
 {
-    private const string StorageKey = "junina.pending-sale.v1";
+    private const string LegacyKey = "junina.pending-sale.v1";
+    private const string StoragePrefix = "junina.pending-sale.v2.";
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IJSRuntime _jsRuntime;
+    private readonly IPendingSaleIdentity _identity;
 
-    public SessionPendingVendaStore(IJSRuntime jsRuntime)
+    public SessionPendingVendaStore(IJSRuntime jsRuntime, IPendingSaleIdentity identity)
     {
         _jsRuntime = jsRuntime;
+        _identity = identity;
     }
 
     public async Task<PendingVendaAttempt?> LoadAsync(CancellationToken cancellationToken = default)
     {
+        var key = StoragePrefix + await _identity.GetAsync();
+        var legacy = await _jsRuntime.InvokeAsync<string?>("sessionStorage.getItem", cancellationToken, LegacyKey);
+        if (!string.IsNullOrWhiteSpace(legacy))
+            throw new InvalidOperationException("Existe uma tentativa antiga sem identidade. Reconcilie a venda antes de remover o registro legado.");
         var json = await _jsRuntime.InvokeAsync<string?>(
-            "sessionStorage.getItem", cancellationToken, StorageKey);
+            "sessionStorage.getItem", cancellationToken, key);
         if (string.IsNullOrWhiteSpace(json))
         {
             return null;
@@ -41,16 +48,18 @@ public sealed class SessionPendingVendaStore : IPendingVendaStore
         }
     }
 
-    public Task SaveAsync(PendingVendaAttempt attempt, CancellationToken cancellationToken = default)
+    public async Task SaveAsync(PendingVendaAttempt attempt, CancellationToken cancellationToken = default)
     {
+        var owner = await _identity.GetAsync();
+        if (attempt.OwnerIdentity != owner) throw new InvalidOperationException("Identidade da tentativa inválida.");
         var json = JsonSerializer.Serialize(attempt, JsonOptions);
-        return _jsRuntime.InvokeVoidAsync(
-            "sessionStorage.setItem", cancellationToken, StorageKey, json).AsTask();
+        await _jsRuntime.InvokeVoidAsync(
+            "sessionStorage.setItem", cancellationToken, StoragePrefix + owner, json);
     }
 
-    public Task ClearAsync(CancellationToken cancellationToken = default)
+    public async Task ClearAsync(CancellationToken cancellationToken = default)
     {
-        return _jsRuntime.InvokeVoidAsync(
-            "sessionStorage.removeItem", cancellationToken, StorageKey).AsTask();
+        var key = StoragePrefix + await _identity.GetAsync();
+        await _jsRuntime.InvokeVoidAsync("sessionStorage.removeItem", cancellationToken, key);
     }
 }

@@ -12,7 +12,8 @@ public sealed record PendingVendaAttempt(
     RegistrarVendaRequest Request,
     PendingVendaState State,
     DateTime CreatedAtUtc,
-    string? LastKnownError = null);
+    string? LastKnownError = null,
+    string? OwnerIdentity = null);
 
 public sealed record VendaAttemptResult(
     bool Confirmed,

@@ -153,9 +153,9 @@ else
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        try { Pending = await Attempts.RecuperarAsync(); }
-        catch { Erro = "Não foi possível ler a tentativa pendente desta sessão."; }
-        finally { StorageLoaded = true; StateHasChanged(); }
+        try { Pending = await Attempts.RecuperarAsync(); StorageLoaded = true; }
+        catch { Erro = "Não foi possível recuperar a tentativa desta identidade. Reconcilie tentativas antigas antes de continuar."; }
+        finally { StateHasChanged(); }
     }
 
     private void CalcularTroco()

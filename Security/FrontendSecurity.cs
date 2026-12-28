@@ -1,4 +1,5 @@
 using System.Globalization;
+using curitibano.blazor.junino.Service;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
@@ -102,6 +103,7 @@ public static class FrontendSecurity
             options.ClientId = settings.ClientId ?? "unconfigured";
             options.ClientSecret = settings.ClientSecret;
             options.RequireHttpsMetadata = !allowHttp;
+            options.MapInboundClaims = false;
             options.ResponseType = "code";
             options.UsePkce = true;
             options.SaveTokens = true;
@@ -109,6 +111,20 @@ public static class FrontendSecurity
             options.Scope.Add("openid");
             options.Scope.Add("profile");
             if (!string.IsNullOrWhiteSpace(settings.ApiScope)) options.Scope.Add(settings.ApiScope);
+            options.Events.OnTokenValidated = context =>
+            {
+                if (context.Principal?.Identity is not ClaimsIdentity identity
+                    || string.IsNullOrWhiteSpace(context.SecurityToken.Issuer)
+                    || string.IsNullOrWhiteSpace(identity.FindFirst("sub")?.Value))
+                {
+                    context.Fail("O token de identidade não contém emissor e sujeito.");
+                    return Task.CompletedTask;
+                }
+                foreach (var claim in identity.FindAll(CircuitSaleIdentity.OwnerClaim).ToArray()) identity.RemoveClaim(claim);
+                identity.AddClaim(new Claim(CircuitSaleIdentity.OwnerClaim,
+                    CircuitSaleIdentity.Fingerprint(context.SecurityToken.Issuer, identity.FindFirst("sub")!.Value)));
+                return Task.CompletedTask;
+            };
             options.Events.OnTicketReceived = context =>
             {
                 var properties = context.Properties;
@@ -168,12 +184,48 @@ public static class FrontendSecurity
 public sealed class CircuitBearerHandler(
     AuthenticationStateProvider authenticationState, UserTokenStore tokens, Uri apiBase) : DelegatingHandler
 {
+    private readonly Uri _base = ValidateBase(apiBase);
+
+    private static Uri ValidateBase(Uri uri)
+    {
+        if (!uri.IsAbsoluteUri || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0
+            || uri.AbsolutePath.Contains('%') || uri.OriginalString.Contains('\\'))
+            throw new ArgumentException("A base da API deve ser uma URI HTTP válida sem credenciais, query ou fragmento.", nameof(uri));
+        return uri;
+    }
+
+    public static bool IsAuthorizedTarget(Uri apiBase, Uri? target)
+    {
+        if (target is null || !target.IsAbsoluteUri || target.UserInfo.Length != 0 || target.Fragment.Length != 0)
+            return false;
+        if (!string.Equals(target.Scheme, apiBase.Scheme, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(target.IdnHost, apiBase.IdnHost, StringComparison.OrdinalIgnoreCase)
+            || target.Port != apiBase.Port)
+            return false;
+
+        // Reject ambiguous encodings and navigation before comparing path segments.
+        var original = target.OriginalString.Split('?', '#')[0];
+        var authorityEnd = original.IndexOf('/', original.IndexOf("://", StringComparison.Ordinal) + 3);
+        var authority = authorityEnd < 0 ? original : original[..authorityEnd];
+        if (authority.Contains('@')) return false;
+        var originalPath = authorityEnd < 0 ? "/" : original[authorityEnd..];
+        if (originalPath.Contains('%') || originalPath.Contains('\\') || originalPath.Contains("//") || target.AbsolutePath.Contains('%')
+            || originalPath.Split('/').Any(segment => segment is "." or ".."))
+            return false;
+
+        var basePath = apiBase.AbsolutePath.TrimEnd('/');
+        var path = target.AbsolutePath;
+        return basePath.Length == 0 || string.Equals(path, basePath, StringComparison.Ordinal)
+            || path.StartsWith(basePath + "/", StringComparison.Ordinal);
+    }
+
+    public static HttpClientHandler CreateTransport() => new() { AllowAutoRedirect = false };
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        var target = request.RequestUri;
-        if (target is null || !target.IsAbsoluteUri
-            || !string.Equals(target.GetLeftPart(UriPartial.Authority), apiBase.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("O token só pode ser enviado à API configurada.");
+        if (!IsAuthorizedTarget(_base, request.RequestUri))
+            throw new InvalidOperationException("O token só pode ser enviado ao caminho autorizado da API.");
 
         var user = (await authenticationState.GetAuthenticationStateAsync()).User;
         var token = tokens.Get(user);

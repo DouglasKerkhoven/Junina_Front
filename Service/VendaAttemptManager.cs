@@ -4,15 +4,22 @@ public sealed class VendaAttemptManager
 {
     private readonly VendasService _vendasService;
     private readonly IPendingVendaStore _store;
+    private readonly IPendingSaleIdentity _identity;
 
-    public VendaAttemptManager(VendasService vendasService, IPendingVendaStore store)
+    public VendaAttemptManager(VendasService vendasService, IPendingVendaStore store, IPendingSaleIdentity identity)
     {
         _vendasService = vendasService;
         _store = store;
+        _identity = identity;
     }
 
-    public Task<PendingVendaAttempt?> RecuperarAsync(CancellationToken cancellationToken = default)
-        => _store.LoadAsync(cancellationToken);
+    public async Task<PendingVendaAttempt?> RecuperarAsync(CancellationToken cancellationToken = default)
+    {
+        var attempt = await _store.LoadAsync(cancellationToken);
+        if (attempt is not null && attempt.OwnerIdentity != await _identity.GetAsync())
+            throw new InvalidOperationException("A tentativa pendente pertence a outra identidade ou não possui identificação.");
+        return attempt;
+    }
 
     public async Task<PendingVendaAttempt> CriarAsync(
         RegistrarVendaRequest request,
@@ -34,7 +41,8 @@ public sealed class VendaAttemptManager
             Guid.NewGuid(),
             frozenRequest,
             PendingVendaState.Submitted,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            OwnerIdentity: await _identity.GetAsync());
         await _store.SaveAsync(attempt, cancellationToken);
         return attempt;
     }
@@ -43,7 +51,7 @@ public sealed class VendaAttemptManager
         Guid idempotencyKey,
         CancellationToken cancellationToken = default)
     {
-        var attempt = await _store.LoadAsync(cancellationToken);
+        var attempt = await RecuperarAsync(cancellationToken);
         if (attempt is null || attempt.IdempotencyKey != idempotencyKey)
         {
             throw new InvalidOperationException("A tentativa pendente mudou ou não está mais disponível.");
