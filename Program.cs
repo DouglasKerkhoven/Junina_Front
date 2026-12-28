@@ -86,6 +86,7 @@ public class Program
         app.UseHttpsRedirection();
 
         app.UseAuthentication();
+        app.UseAccountLogin();
         app.UseAuthorization();
         app.UseAntiforgery();
 

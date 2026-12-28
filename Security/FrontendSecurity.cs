@@ -150,16 +150,28 @@ public static class FrontendSecurity
         return services;
     }
 
+    public static void UseAccountLogin(this WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (HttpMethods.IsGet(context.Request.Method) && context.Request.Path == "/account/login")
+            {
+                var settings = context.RequestServices.GetRequiredService<FrontendIdentitySettings>();
+                if (!settings.IsConfigured)
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+                await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme,
+                    new AuthenticationProperties { RedirectUri = "/" });
+                return;
+            }
+            await next(context);
+        });
+    }
+
     public static void MapAccountEndpoints(this WebApplication app)
     {
-        app.MapGet("/account/login", (FrontendIdentitySettings settings) =>
-        {
-            if (!settings.IsConfigured)
-                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            return Results.Challenge(new AuthenticationProperties { RedirectUri = "/" },
-                new[] { OpenIdConnectDefaults.AuthenticationScheme });
-        }).AllowAnonymous();
-
         app.MapPost("/account/logout", async (HttpContext context, IAntiforgery antiforgery, UserTokenStore store) =>
         {
             try
