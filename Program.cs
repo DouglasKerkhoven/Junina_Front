@@ -73,12 +73,6 @@ public class Program
 
         var app = builder.Build();
 
-        app.Use(async (context, next) =>
-        {
-            context.Response.Headers["X-Junina-Login-Flow"] = "oidc-v2";
-            await next(context);
-        });
-        app.UseAccountLogin();
         app.UseCors();
 
         // Configure the HTTP request pipeline.
@@ -92,6 +86,7 @@ public class Program
         app.UseHttpsRedirection();
 
         app.UseAuthentication();
+        app.UseAccountLogin();
         app.UseAuthorization();
         app.UseAntiforgery();
 
