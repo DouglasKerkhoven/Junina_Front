@@ -18,4 +18,12 @@ A tentativa é identificada por emissor e sujeito autenticados. O armazenamento 
 
 ## Validação
 
-Os testes de destino, isolamento de identidade e reenvio são executados pelo CI do frontend. Os testes reais de navegador e OIDC são executados no workflow de homologação do backend. Consultar as evidências sanitizadas da execução correspondente ao commit, inclusive os cenários não executados. A aprovação de autenticação por escopo permanece para a Fase 2.0.2.
+Os testes de destino, isolamento de identidade e reenvio são executados pelo CI do frontend. Os testes reais de navegador e OIDC são executados no workflow de homologação do backend. Consultar as evidências sanitizadas da execução correspondente ao commit, inclusive os cenários não executados. A autorização comercial por empresa permanece fora deste escopo.
+
+## Evidências e limitações
+
+O [CI do frontend](https://github.com/DouglasKerkhoven/Junina_Front/actions/runs/52380993485) aprovou 39 testes no commit a5623aa20a2580083d4ecf9a531df06f123275d0. A [homologação real](https://github.com/DouglasKerkhoven/Junina/actions/runs/52386891553) aprovou 14 cenários agrupados de navegador e 15 de integração OIDC.
+
+A troca de operador no teste usa logins reais em contextos novos e instala somente o cookie local obtido no contexto da aba sob teste. Isso verifica o isolamento da tentativa pendente no mesmo sessionStorage. O encerramento global de SSO não foi homologado. A renovação explícita solicita prompt=login. O indicador data-interactive do layout permite aguardar o circuito Blazor nos testes.
+
+A dependência transitiva Microsoft.Bcl.Cryptography foi fixada em 10.0.16 conforme o [advisory](https://github.com/advisories/GHSA-jhxf-6qff-p2jg). O CI posterior deve ser consultado para o commit documental atual.
