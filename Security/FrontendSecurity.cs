@@ -250,7 +250,7 @@ public sealed class CircuitBearerHandler(
         var user = (await authenticationState.GetAuthenticationStateAsync()).User;
         var token = tokens.Get(user);
         if (token is null)
-            throw new HttpRequestException("Sua sessão expirou. Renove a sessão para continuar.");
+            throw new SessionExpiredException();
 
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         return await base.SendAsync(request, cancellationToken);

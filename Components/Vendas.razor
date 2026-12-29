@@ -1,4 +1,5 @@
 @page "/vendas"
+@attribute [RequiresPermissions(UiPermissions.SalesCreate, UiPermissions.ItemsRead, UiPermissions.PaymentMethodsRead)]
 @using System.Globalization
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
@@ -148,7 +149,11 @@ else
     private PendingVendaAttempt? Pending { get; set; }
     private bool StorageLoaded { get; set; }
 
-    protected override async Task OnInitializedAsync() => await AtualizarEstoqueAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        try { await AtualizarEstoqueAsync(); }
+        catch (HttpRequestException exception) { Erro = ApiFailure.Message(exception); itensVenda = []; }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

@@ -50,7 +50,11 @@ public class VendasService
 
             var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
             var backendMessage = TryReadBackendError(responseBody);
-            var message = !string.IsNullOrWhiteSpace(backendMessage)
+            var message = response.StatusCode == HttpStatusCode.Forbidden
+                ? "Você não possui permissão para registrar a venda. A tentativa foi mantida para reconciliação."
+                : response.StatusCode == HttpStatusCode.Unauthorized
+                    ? "Sua sessão expirou. Renove a sessão para verificar a tentativa pendente."
+                    : !string.IsNullOrWhiteSpace(backendMessage)
                 ? backendMessage
                 : response.StatusCode switch
                 {

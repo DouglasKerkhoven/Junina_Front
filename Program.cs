@@ -51,6 +51,7 @@ public class Program
         });
 
 
+        builder.Services.AddScoped<PermissionClient>();
         builder.Services.AddScoped<ItemService>(); 
         builder.Services.AddScoped<VendasService>();
         builder.Services.AddScoped<IPendingSaleIdentity, CircuitSaleIdentity>();

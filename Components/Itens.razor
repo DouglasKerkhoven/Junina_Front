@@ -1,7 +1,10 @@
 ﻿@page "/itens"
+@attribute [RequiresPermissions(UiPermissions.ItemsRead)]
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
+@inject PermissionClient PermissionClient
 
+@* A API decide o acesso a cada operação. *@
 <h2 class="text-2xl font-bold mb-4">Estoque da Festa Junina</h2>
 
 @if (itens == null)
@@ -11,7 +14,7 @@
 else
 {
     <div class="mb-4 flex gap-4">
-        <button class="btn btn-primary" @onclick="MostrarFormularioAdicionar">Adicionar Novo Item</button>
+        @if (permissions.Allows(UiPermissions.ItemsCreate)) { <button class="btn btn-primary" @onclick="MostrarFormularioAdicionar">Adicionar Novo Item</button> }
     </div>
 
     @if (mostrarFormularioAdicionar)
@@ -40,9 +43,9 @@ else
                         <h5 class="card-title">@item.Descricao</h5>
                         <p class="card-text">Quantidade: @item.Quantidade</p>
                         <p class="card-text text-success">Preço: @item.Valor.ToString("C")</p>
-                        <a class="btn btn-warning btn-sm me-2" @onclick="() => AbrirModalEditar(item)">Editar</a>
-                        <button class="btn btn-danger btn-sm me-2" @onclick="() => PrepararDesativacao(item)" disabled="@desativando">Desativar</button>
-                        <a class="btn btn-info btn-sm" href="/itens/baixa/@item.Id">Dar Baixa</a>
+                        @if (permissions.Allows(UiPermissions.ItemsUpdate)) { <button class="btn btn-warning btn-sm me-2" @onclick="() => AbrirModalEditar(item)">Editar</button> }
+                        @if (permissions.Allows(UiPermissions.ItemsDeactivate)) { <button class="btn btn-danger btn-sm me-2" @onclick="() => PrepararDesativacao(item)" disabled="@desativando">Desativar</button> }
+                        @if (permissions.Allows(UiPermissions.SalesCreate, UiPermissions.PaymentMethodsRead)) { <a class="btn btn-info btn-sm" href="/itens/baixa/@item.Id">Dar Baixa</a> }
                     </div>
                 </div>
             </div>
@@ -103,7 +106,10 @@ else
 }
 @if (!string.IsNullOrWhiteSpace(mensagemDesativacao)) { <div class="alert alert-success" role="status">@mensagemDesativacao</div> }
 
+@if (erroApi is not null) { <p role="alert" class="alert alert-danger">@erroApi</p> }
+
 @code {
+    private PermissionSnapshot permissions = PermissionSnapshot.Empty(PermissionStatus.Unavailable);
     private List<Item>? itens;
     private bool mostrarFormularioAdicionar = false;
     private Item novoItem = new();
@@ -114,11 +120,17 @@ else
     private bool mostrarModalDesativar;
     private bool desativando;
     private string? erroDesativacao;
+    private string? erroApi;
     private string? mensagemDesativacao;
 
     protected override async Task OnInitializedAsync()
     {
-        itens = await ItemService.ObterTodos();
+        permissions = await PermissionClient.GetAsync();
+        if (permissions.Allows(UiPermissions.ItemsRead))
+        {
+            try { itens = await ItemService.ObterTodos(); }
+            catch (HttpRequestException exception) { erroApi = ApiFailure.Message(exception); itens = []; }
+        }
     }
 
     private void MostrarFormularioAdicionar()
@@ -203,9 +215,9 @@ else
         {
             erroDesativacao = "O item não foi encontrado. Atualize a listagem e tente novamente.";
         }
-        catch (HttpRequestException)
+        catch (HttpRequestException exception)
         {
-            erroDesativacao = "Não foi possível desativar o item por falha de comunicação com o servidor.";
+            erroDesativacao = ApiFailure.Message(exception);
         }
         catch (Exception)
         {

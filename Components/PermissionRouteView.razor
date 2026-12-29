@@ -1,0 +1,41 @@
+@using System.Reflection
+@inject PermissionClient Permissions
+
+@if (snapshot is null)
+{
+    <LayoutView Layout="typeof(Layout.MainLayout)"><p role="status">Verificando acesso...</p></LayoutView>
+}
+else if (snapshot.Status == PermissionStatus.Unauthenticated)
+{
+    <LayoutView Layout="typeof(Layout.MainLayout)">
+        <p role="alert">Sua sessão expirou. <a href="/account/login?reauthenticate=true" data-enhance-nav="false">Renovar sessão</a></p>
+    </LayoutView>
+}
+else if (snapshot.Status == PermissionStatus.Unavailable)
+{
+    <LayoutView Layout="typeof(Layout.MainLayout)"><p role="alert">Não foi possível consultar suas permissões. Tente novamente.</p></LayoutView>
+}
+else if (!snapshot.Allows(required))
+{
+    <LayoutView Layout="typeof(Layout.MainLayout)"><p role="alert">Você não tem permissão para acessar esta página.</p></LayoutView>
+}
+else
+{
+    <RouteView RouteData="RouteData" DefaultLayout="typeof(Layout.MainLayout)" />
+}
+
+@code {
+    [Parameter, EditorRequired] public RouteData RouteData { get; set; } = default!;
+    private PermissionSnapshot? snapshot;
+    private string[] required = [];
+    private int generation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var current = ++generation;
+        snapshot = null;
+        required = RouteData.PageType.GetCustomAttribute<RequiresPermissionsAttribute>(inherit: true)?.Permissions.ToArray() ?? [];
+        var result = await Permissions.GetAsync();
+        if (current == generation) snapshot = result;
+    }
+}

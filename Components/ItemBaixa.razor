@@ -1,4 +1,5 @@
 @page "/itens/baixa/{id:int}"
+@attribute [RequiresPermissions(UiPermissions.SalesCreate, UiPermissions.ItemsRead, UiPermissions.PaymentMethodsRead)]
 @using System.Globalization
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
@@ -127,10 +128,8 @@ else
         {
             item = await ItemService.ObterPorId(id);
         }
-        catch (Exception)
-        {
-            ErroCarregamento = "Não foi possível carregar o item. Verifique a conexão e tente novamente.";
-        }
+        catch (HttpRequestException exception) { ErroCarregamento = ApiFailure.Message(exception); }
+        catch (Exception) { ErroCarregamento = "Não foi possível carregar o item. Tente novamente."; }
         finally
         {
             Carregando = false;
