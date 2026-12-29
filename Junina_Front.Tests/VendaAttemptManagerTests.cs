@@ -105,6 +105,26 @@ public sealed class VendaAttemptManagerTests
         Assert.Equal(new[] { attempt.IdempotencyKey, attempt.IdempotencyKey }, handler.Keys);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task LostPermissionOrSessionKeepsOriginalAttempt(HttpStatusCode status)
+    {
+        var handler = new SequenceHandler(HttpStatusCode.ServiceUnavailable, status, HttpStatusCode.OK);
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://api.example.test/") };
+        var store = new MemoryStore();
+        var manager = new VendaAttemptManager(new VendasService(client), store, new TestSaleIdentity());
+        var attempt = await manager.CriarAsync(Request());
+        Assert.True((await manager.ReenviarAsync(attempt.IdempotencyKey)).PendingRetained);
+        var denied = await manager.ReenviarAsync(attempt.IdempotencyKey);
+        Assert.False(denied.Confirmed);
+        Assert.True(denied.PendingRetained);
+        Assert.Equal(attempt.IdempotencyKey, (await manager.RecuperarAsync())!.IdempotencyKey);
+        Assert.True((await manager.ReenviarAsync(attempt.IdempotencyKey)).Confirmed);
+        Assert.All(handler.Keys, key => Assert.Equal(attempt.IdempotencyKey, key));
+        Assert.All(handler.Bodies, body => Assert.Equal(handler.Bodies[0], body));
+    }
+
     private static RegistrarVendaRequest Request() => new()
     {
         FormaId = 2,
