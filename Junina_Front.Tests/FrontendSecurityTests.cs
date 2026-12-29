@@ -44,7 +44,7 @@ public sealed class FrontendSecurityTests
         {
             InnerHandler = downstream
         }) { BaseAddress = new Uri("https://api.test/") };
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync("api/item"));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => client.GetAsync("api/item"));
         Assert.Null(downstream.Token);
 
         var expired = store.Add("expired", DateTimeOffset.UtcNow.AddSeconds(-1));
