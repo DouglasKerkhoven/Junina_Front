@@ -17,6 +17,10 @@
         @if (snapshot.Current is { } current)
         {
             <div>Tenant ativo: <strong>@snapshot.Choices.FirstOrDefault(x => x.TenantId == current.TenantId)?.Name</strong></div>
+            @if (Configuration.GetValue<bool>("GranularAuthorization:Enabled"))
+            {
+                <GranularTenantPanel TenantId="current.TenantId" />
+            }
         }
         @if (snapshot.Choices.Length > 1 || (snapshot.Choices.Length == 1 && snapshot.Current is null))
         {

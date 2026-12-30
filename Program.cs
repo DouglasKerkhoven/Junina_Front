@@ -55,6 +55,8 @@ public class Program
         if (builder.Configuration.GetValue<bool>("TenantContext:Enabled") && !builder.Environment.IsEnvironment("Homologation"))
             throw new InvalidOperationException("Tenant context requires Homologation.");
         builder.Services.AddScoped<ITenantClient, TenantClient>();
+        builder.Services.AddScoped<GranularAuthorizationClient>();
+        builder.Services.AddScoped<IGranularAuthorizationClient>(s => s.GetRequiredService<GranularAuthorizationClient>());
         builder.Services.AddScoped<TenantSelectionState>();
         builder.Services.AddScoped<PermissionClient>();
         builder.Services.AddScoped<ItemService>(); 

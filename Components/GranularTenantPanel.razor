@@ -1,0 +1,59 @@
+@using curitibano.blazor.junino.Security.Tenancy
+@using System.Net
+@implements IDisposable
+@inject IGranularAuthorizationClient Client
+
+<section aria-label="Autorização granular experimental">
+    <h4>Permissões experimentais</h4>
+    @if (state is not null)
+    {
+        @if (state.Busy) { <p>Consultando permissões...</p> }
+        else if ((int)state.Status == 201) { <p>Produto sintético criado.</p> }
+        else if (state.Status is HttpStatusCode.Unauthorized) { <p>Renove sua sessão.</p> }
+        else if (state.Status is HttpStatusCode.Forbidden or HttpStatusCode.NotFound) { <p>Acesso revogado ou indisponível.</p> }
+        else if ((int)state.Status >= 400) { <p>Não foi possível concluir a operação.</p> }
+        @foreach (var scope in state.Scopes)
+        {
+            <div>
+                <span>@scope.Kind · @scope.Id</span>
+                <span>@string.Join(", ", scope.Permissions)</span>
+                @if (scope.Kind == "Company" && scope.Permissions.Contains("product.create"))
+                {
+                    <input aria-label="SKU sintético" @bind="sku" maxlength="64" disabled="@state.Busy" />
+                    <button disabled="@(state.Busy || string.IsNullOrWhiteSpace(sku))" @onclick="() => Create(scope.Id)">Criar produto sintético</button>
+                }
+            </div>
+        }
+        <button disabled="@state.Busy" @onclick="Refresh">Atualizar permissões</button>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid TenantId { get; set; }
+    private GranularAuthorizationState? state;
+    private string sku = "";
+    private Guid? lastTenant;
+    protected override void OnInitialized()
+    {
+        state = new(Client);
+        state.Changed += Changed;
+    }
+    protected override async Task OnParametersSetAsync()
+    {
+        if (lastTenant != TenantId) { sku = ""; lastTenant = TenantId; }
+        if (state is not null) await state.SwitchAsync(TenantId);
+    }
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+    private Task Refresh() => state!.SwitchAsync(TenantId, true);
+    private async Task Create(Guid company)
+    {
+        await state!.CreateAsync(company, sku);
+        sku = "";
+    }
+    public void Dispose()
+    {
+        if (state is null) return;
+        state.Changed -= Changed;
+        state.Dispose();
+    }
+}

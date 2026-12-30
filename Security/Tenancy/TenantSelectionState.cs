@@ -9,6 +9,7 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
     private string? owner;
     private bool disposed;
     private bool mayAutoSelect;
+    private bool refreshing;
     private TenantChoice[] choices = [];
     private TenantContextResponse? current;
     private TenantClientStatus status = TenantClientStatus.Unavailable;
@@ -35,8 +36,9 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            if (owner == identity && owner is not null) return;
+            if (owner == identity && owner is not null && (refreshing || choices.Length > 0 || status != TenantClientStatus.Unavailable)) return;
             owner = string.IsNullOrWhiteSpace(identity) ? null : identity;
+            refreshing = false;
             mayAutoSelect = owner is not null;
             choices = [];
             Begin();
@@ -53,7 +55,8 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
         Guid? previous;
         lock (gate)
         {
-            if (disposed || owner is null) return;
+            if (disposed || owner is null || refreshing) return;
+            refreshing = true;
             previous = current?.TenantId;
             (version, ct) = Begin();
             choices = [];
@@ -66,6 +69,7 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
             lock (gate)
             {
                 if (!IsCurrent(version)) return;
+                refreshing = false;
                 status = reply.Status;
                 if (reply.Status == TenantClientStatus.Success && reply.Value is { } list &&
                     list.All(x => x.TenantId != Guid.Empty && !string.IsNullOrWhiteSpace(x.Name)) &&
@@ -83,6 +87,7 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
             if (selected is { } id) await SelectAsync(id, version);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        finally { lock (gate) { if (generation == version) refreshing = false; } }
     }
 
     public Task SelectAsync(Guid id) => SelectAsync(id, null);
@@ -94,6 +99,7 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
         lock (gate)
         {
             if (disposed || owner is null || (expected is { } e && e != generation)) return;
+            refreshing = false;
             (version, ct) = Begin();
             if (!choices.Any(x => x.TenantId == id))
             {
@@ -130,6 +136,7 @@ public sealed class TenantSelectionState(ITenantClient client) : IDisposable
         lock (gate)
         {
             disposed = true;
+            refreshing = false;
             generation++;
             operation?.Cancel();
             operation?.Dispose();
