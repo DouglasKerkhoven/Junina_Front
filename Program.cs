@@ -85,6 +85,27 @@ public class Program
         }
 
         app.UseHttpsRedirection();
+        app.UseWebSockets();
+        app.Use(async (context, next) =>
+        {
+            if (context.WebSockets.IsWebSocketRequest &&
+                !BrowserOrigin.IsSameOrigin(context.Request.Scheme, context.Request.Host, context.Request.Headers.Origin.ToString()))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+                if (context.User.Identity?.IsAuthenticated == true || context.Request.Path.StartsWithSegments("/account"))
+                    context.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+            await next();
+        });
 
         app.UseAuthentication();
         app.UseAccountLogin();
