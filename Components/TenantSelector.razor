@@ -1,0 +1,77 @@
+@using curitibano.blazor.junino.Security.Tenancy
+@using curitibano.blazor.junino.Service
+@using Microsoft.AspNetCore.Components.Authorization
+@implements IDisposable
+@inject TenantSelectionState State
+@inject AuthenticationStateProvider Authentication
+@inject NavigationManager Navigation
+@inject IWebHostEnvironment Environment
+@inject IConfiguration Configuration
+
+@if (enabled)
+{
+    var snapshot = State.Snapshot;
+    <aside class="alert alert-warning mx-3" aria-label="Contexto multiempresa em homologação">
+        <strong>Contexto multiempresa em homologação.</strong>
+        Produtos, estoque e vendas continuam globais neste laboratório.
+        @if (snapshot.Current is { } current)
+        {
+            <div>Tenant ativo: <strong>@snapshot.Choices.FirstOrDefault(x => x.TenantId == current.TenantId)?.Name</strong></div>
+        }
+        @if (snapshot.Choices.Length > 1 || (snapshot.Choices.Length == 1 && snapshot.Current is null))
+        {
+            <label for="tenant-choice">Selecionar tenant</label>
+            <select id="tenant-choice" class="form-select" value="@(snapshot.Current?.TenantId.ToString("D") ?? "")" @onchange="Select">
+                <option value="">Selecione</option>
+                @foreach (var choice in snapshot.Choices)
+                {
+                    <option value="@choice.TenantId.ToString("D")">@choice.Name</option>
+                }
+            </select>
+        }
+        @if (snapshot.Status == TenantClientStatus.Denied && snapshot.Choices.Length > 0)
+        {
+            <div>Seleção não autorizada. Escolha um vínculo válido.</div>
+        }
+        @if (snapshot.Choices.Length == 0)
+        {
+            <div>@(snapshot.Status == TenantClientStatus.Success ? "Acesso indisponível. Nenhum vínculo ativo." :
+                snapshot.Status == TenantClientStatus.Unauthenticated ? "Renove sua sessão." :
+                snapshot.Status == TenantClientStatus.Denied ? "Seleção não autorizada." : "Contexto indisponível.")</div>
+        }
+        <button class="btn btn-sm btn-outline-dark" @onclick="State.RefreshAsync">Atualizar vínculos</button>
+    </aside>
+}
+
+@code {
+    private bool enabled;
+    protected override void OnInitialized() =>
+        enabled = Environment.IsEnvironment("Homologation") && Configuration.GetValue<bool>("TenantContext:Enabled");
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || !enabled) return;
+        State.Changed += Changed;
+        Authentication.AuthenticationStateChanged += IdentityChanged;
+        Navigation.LocationChanged += LocationChanged;
+        await UpdateIdentity(Authentication.GetAuthenticationStateAsync());
+    }
+    private async Task UpdateIdentity(Task<AuthenticationState> task)
+    {
+        var user = (await task).User;
+        var owner = user.Identity?.IsAuthenticated == true ? user.FindFirst(CircuitSaleIdentity.OwnerClaim)?.Value : null;
+        await State.SetIdentityAsync(owner);
+    }
+    private void IdentityChanged(Task<AuthenticationState> task) => _ = InvokeAsync(() => UpdateIdentity(task));
+    private void LocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+        => _ = InvokeAsync(State.RefreshAsync);
+    private void Changed() => _ = InvokeAsync(StateHasChanged);
+    private Task Select(ChangeEventArgs args) =>
+        Guid.TryParse(args.Value?.ToString(), out var id) ? State.SelectAsync(id) : Task.CompletedTask;
+    public void Dispose()
+    {
+        State.Changed -= Changed;
+        Authentication.AuthenticationStateChanged -= IdentityChanged;
+        Navigation.LocationChanged -= LocationChanged;
+    }
+}
+

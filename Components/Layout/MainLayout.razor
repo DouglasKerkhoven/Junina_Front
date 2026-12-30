@@ -1,4 +1,4 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @implements IDisposable
 @inject PermissionClient PermissionClient
 @inject NavigationManager Navigation
@@ -34,6 +34,8 @@
         </div>
     </div>
 </nav>
+
+<TenantSelector />
 
 <main class="container" data-interactive="@(interactive ? "true" : "false")">
     @Body
@@ -77,3 +79,4 @@
         }
     }
 }
+

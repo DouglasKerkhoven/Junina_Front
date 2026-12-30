@@ -1,6 +1,7 @@
 using curitibano.blazor.junino.Components;
 using curitibano.blazor.junino.Service;
 using curitibano.blazor.junino.Security;
+using curitibano.blazor.junino.Security.Tenancy;
 using Microsoft.AspNetCore.Components.Authorization;
 
 namespace curitibano.blazor.junino;
@@ -51,6 +52,10 @@ public class Program
         });
 
 
+        if (builder.Configuration.GetValue<bool>("TenantContext:Enabled") && !builder.Environment.IsEnvironment("Homologation"))
+            throw new InvalidOperationException("Tenant context requires Homologation.");
+        builder.Services.AddScoped<ITenantClient, TenantClient>();
+        builder.Services.AddScoped<TenantSelectionState>();
         builder.Services.AddScoped<PermissionClient>();
         builder.Services.AddScoped<ItemService>(); 
         builder.Services.AddScoped<VendasService>();
@@ -122,3 +127,4 @@ public class Program
         app.Run();
     }
 }
+
