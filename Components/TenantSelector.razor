@@ -64,6 +64,8 @@
         var user = (await task).User;
         var owner = user.Identity?.IsAuthenticated == true ? user.FindFirst(CircuitSaleIdentity.OwnerClaim)?.Value : null;
         await State.SetIdentityAsync(owner);
+        // A newly attached layout may inherit a state whose notification preceded its subscription.
+        StateHasChanged();
     }
     private void IdentityChanged(Task<AuthenticationState> task) => _ = InvokeAsync(() => UpdateIdentity(task));
     private void LocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
