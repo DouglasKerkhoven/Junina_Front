@@ -1,22 +1,54 @@
-﻿@page "/itens/baixa/{id:int}"
+@page "/itens/baixa/{id:int}"
+@attribute [RequiresPermissions(UiPermissions.SalesCreate, UiPermissions.ItemsRead, UiPermissions.PaymentMethodsRead)]
+@using System.Globalization
 @using curitibano.blazor.junino.Service
 @inject ItemService ItemService
+@inject VendasService VendasService
+@inject VendaAttemptManager Attempts
 @inject NavigationManager NavigationManager
 
 <h3 class="mb-3">Registrar Venda de Item</h3>
+@if (!StorageLoaded) { <div class="alert alert-info">Verificando tentativa pendente...</div> }
+@if (Pending is not null && !VendaConfirmada) { <div class="alert alert-warning">Há uma tentativa pendente. @if (Pending.State == PendingVendaState.FalhaDefinitiva) { <p>@Pending.LastKnownError</p><button class="btn btn-outline-secondary" @onclick="Descartar">Descartar</button> } else { <button class="btn btn-primary" @onclick="Reenviar" disabled="@(!StorageLoaded || Enviando)">Reenviar com a mesma chave</button> }</div> }
 
-@if (item == null)
+@if (VendaConfirmada)
+{
+    <div class="alert alert-success" role="status">
+        <strong>Venda registrada com sucesso.</strong>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(AvisoAtualizacao))
+    {
+        <div class="alert alert-warning" role="alert">@AvisoAtualizacao</div>
+    }
+    <button class="btn btn-primary" @onclick="IrParaItens">Continuar para itens</button>
+}
+else if (Carregando)
 {
     <p class="text-muted">A carregar item...</p>
 }
+else if (!string.IsNullOrWhiteSpace(ErroCarregamento))
+{
+    <div class="alert alert-danger" role="alert">@ErroCarregamento</div>
+    <a class="btn btn-secondary" href="/itens">Voltar</a>
+}
+else if (item == null)
+{
+    <div class="alert alert-warning" role="alert">Item não encontrado.</div>
+    <a class="btn btn-secondary" href="/itens">Voltar</a>
+}
 else
 {
+    @if (!string.IsNullOrWhiteSpace(Erro))
+    {
+        <div class="alert alert-danger" role="alert">@Erro</div>
+    }
+
     <div class="card mb-3">
         <div class="card-body">
             <h5 class="card-title">@item.Descricao</h5>
             <p class="card-text">Estoque disponível: @item.Quantidade</p>
 
-            @if (item.Quantidade == 0)
+            @if (item.Quantidade <= 0)
             {
                 <p class="text-danger">Sem estoque disponível para venda.</p>
                 <a class="btn btn-secondary" href="/itens">Voltar</a>
@@ -25,11 +57,33 @@ else
             {
                 <div class="mb-3">
                     <label for="quantidade" class="form-label">Quantidade a vender:</label>
-                    <input type="number" id="quantidade" class="form-control" min="1" max="@item.Quantidade" @bind="quantidadeVenda" />
+                    <input type="number" id="quantidade" class="form-control" min="1" max="@item.Quantidade"
+                           @bind="quantidadeVenda" disabled="@Enviando" />
                 </div>
-                <p>Total: <strong>@(item.Valor * quantidadeVenda):C</strong></p>
 
-                <button class="btn btn-danger me-2" @onclick="ConfirmarBaixa">Confirmar Venda</button>
+                <div class="mb-3">
+                    <label for="formaPagamento" class="form-label">Forma de pagamento:</label>
+                    <select id="formaPagamento" class="form-select" @bind="PagamentoId" disabled="@Enviando">
+                        <option value="">Selecione a forma de pagamento</option>
+                        <option value="1">Dinheiro</option>
+                        <option value="2">Pix</option>
+                        <option value="3">Débito</option>
+                        <option value="4">Crédito</option>
+                    </select>
+                </div>
+
+                <p>Total estimado: <strong>@((item.Valor * quantidadeVenda).ToString("C", Cultura))</strong></p>
+                <button class="btn btn-danger me-2" @onclick="ConfirmarVenda" disabled="@(!StorageLoaded || Pending is not null || Enviando)">
+                    @if (Enviando)
+                    {
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                        <span>Registrando venda...</span>
+                    }
+                    else
+                    {
+                        <span>Confirmar Venda</span>
+                    }
+                </button>
                 <a class="btn btn-secondary" href="/itens">Cancelar</a>
             }
         </div>
@@ -38,40 +92,98 @@ else
     @if (quantidadeVenda > 0)
     {
         <div class="alert alert-info">
-            <strong>Resumo:</strong> Venda de @quantidadeVenda unidade(s) do item <strong>@item.Descricao</strong> totalizando <strong>@(item.Valor * quantidadeVenda)</strong>.
+            <strong>Resumo:</strong> Venda de @quantidadeVenda unidade(s) do item <strong>@item.Descricao</strong>
+            totalizando <strong>@((item.Valor * quantidadeVenda).ToString("C", Cultura))</strong>.
         </div>
     }
 }
 
 @code {
+    private static readonly CultureInfo Cultura = CultureInfo.CreateSpecificCulture("pt-BR");
+
     [Parameter] public int id { get; set; }
     private Item? item;
     private int quantidadeVenda = 1;
+    private int? PagamentoId { get; set; }
+    private bool Carregando { get; set; } = true;
+    private bool Enviando { get; set; }
+    private bool VendaConfirmada { get; set; }
+    private string? Erro { get; set; }
+    private string? ErroCarregamento { get; set; }
+    private string? AvisoAtualizacao { get; set; }
+    private PendingVendaAttempt? Pending { get; set; }
+    private bool StorageLoaded { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try { Pending = await Attempts.RecuperarAsync(); StorageLoaded = true; }
+        catch { Erro = "Não foi possível recuperar a tentativa desta identidade. Reconcilie tentativas antigas antes de continuar."; }
+        finally { StateHasChanged(); }
+    }
 
     protected override async Task OnInitializedAsync()
     {
-        item = await ItemService.ObterPorId(id);
-    }
-
-    private async Task ConfirmarBaixa()
-    {
-        if (item != null && item.Quantidade >= quantidadeVenda)
+        try
         {
-            var command = new BaixarItemCommand
-                {
-                    ItemId = item.Id,
-                    QtdVendida = quantidadeVenda
-                };
-
-            await ItemService.DarBaixa(item.Id, quantidadeVenda,0);
+            item = await ItemService.ObterPorId(id);
         }
-
-        NavigationManager.NavigateTo("/itens");
+        catch (HttpRequestException exception) { ErroCarregamento = ApiFailure.Message(exception); }
+        catch (Exception) { ErroCarregamento = "Não foi possível carregar o item. Tente novamente."; }
+        finally
+        {
+            Carregando = false;
+        }
     }
 
-    public class BaixarItemCommand
+    private async Task ConfirmarVenda()
     {
-        public int ItemId { get; set; }
-        public int QtdVendida { get; set; }
+        if (Enviando || !StorageLoaded || Pending is not null || item is null) return;
+        Erro = null;
+        if (quantidadeVenda <= 0 || quantidadeVenda > item.Quantidade) { Erro = "Confira a quantidade informada."; return; }
+        if (PagamentoId is null || !Enum.IsDefined(typeof(FormasPagamento), PagamentoId.Value)) { Erro = "Selecione uma forma de pagamento."; return; }
+        Enviando = true;
+        try
+        {
+            Pending = await Attempts.CriarAsync(new RegistrarVendaRequest
+            {
+                FormaId = PagamentoId.Value,
+                Itens = new[] { new RegistrarVendaItemRequest { ItemId = item.Id, Quantidade = quantidadeVenda } }
+            });
+            await ReenviarPendente();
+        }
+        catch (Exception) { Erro ??= "Não foi possível salvar a tentativa. A venda não foi enviada."; }
+        finally { Enviando = false; }
+    }
+
+    private async Task Reenviar()
+    {
+        if (Pending is null || Enviando) return;
+        Enviando = true;
+        try { await ReenviarPendente(); }
+        finally { Enviando = false; }
+    }
+
+    private async Task ReenviarPendente()
+    {
+        var result = await Attempts.ReenviarAsync(Pending!.IdempotencyKey);
+        Pending = await Attempts.RecuperarAsync();
+        if (!result.Confirmed) { Erro = result.Message; AvisoAtualizacao = result.Warning; return; }
+        VendaConfirmada = true;
+        AvisoAtualizacao = result.Warning;
+        try { item = await ItemService.ObterPorId(item!.Id); }
+        catch { AvisoAtualizacao = "A venda foi confirmada, mas não foi possível atualizar o estoque exibido."; }
+    }
+
+    private async Task Descartar()
+    {
+        await Attempts.LimparAsync();
+        Pending = null;
+        Erro = null;
+    }
+
+    private void IrParaItens()
+    {
+        NavigationManager.NavigateTo("/itens");
     }
 }

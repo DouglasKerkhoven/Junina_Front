@@ -1,4 +1,7 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject PermissionClient PermissionClient
+@inject NavigationManager Navigation
 
 <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
     <div class="container-fluid">
@@ -8,20 +11,69 @@
         </button>
         <div class="collapse navbar-collapse" id="navbarNav">
             <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                <li class="nav-item">
-                    <a class="nav-link" href="/itens">Itens</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="/vendas">Nova Venda</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" href="/relatorio-vendas">Relatório de Vendas</a>
-                </li>
+                @if (permissions.Allows(UiPermissions.ItemsRead))
+                {
+                    <li class="nav-item"><a class="nav-link" href="/itens">Itens</a></li>
+                }
+                @if (permissions.Allows(UiPermissions.SalesCreate, UiPermissions.ItemsRead, UiPermissions.PaymentMethodsRead))
+                {
+                    <li class="nav-item"><a class="nav-link" href="/vendas">Nova Venda</a></li>
+                }
+                @if (permissions.Allows(UiPermissions.ReportsRead))
+                {
+                    <li class="nav-item"><a class="nav-link" href="/relatorio-vendas">Relatório de Vendas</a></li>
+                }
             </ul>
+            <div class="d-flex gap-2">
+                <a class="btn btn-outline-light" href="/account/login?reauthenticate=true" data-enhance-nav="false">Renovar sessão</a>
+                <form method="post" action="/account/logout" data-enhance="false">
+                    <AntiforgeryToken />
+                    <button class="btn btn-outline-light" type="submit">Sair</button>
+                </form>
+            </div>
         </div>
     </div>
 </nav>
 
-<main class="container">
+<main class="container" data-interactive="@(interactive ? "true" : "false")">
     @Body
 </main>
+
+@code {
+    private bool interactive;
+    private PermissionSnapshot permissions = PermissionSnapshot.Empty(PermissionStatus.Unavailable);
+    private int generation;
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+    protected override Task OnParametersSetAsync() => RefreshPermissions();
+
+    private async Task RefreshPermissions()
+    {
+        var current = ++generation;
+        permissions = PermissionSnapshot.Empty(PermissionStatus.Unavailable);
+        var result = await PermissionClient.GetAsync();
+        if (current == generation)
+        {
+            permissions = result;
+            StateHasChanged();
+        }
+    }
+
+    private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+        => _ = InvokeAsync(RefreshPermissions);
+
+    public void Dispose()
+    {
+        generation++;
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender)
+        {
+            interactive = true;
+            StateHasChanged();
+        }
+    }
+}

@@ -1,5 +1,7 @@
 using curitibano.blazor.junino.Components;
 using curitibano.blazor.junino.Service;
+using curitibano.blazor.junino.Security;
+using Microsoft.AspNetCore.Components.Authorization;
 
 namespace curitibano.blazor.junino;
 
@@ -12,18 +14,49 @@ public class Program
         // Add services to the container.
         builder.Services.AddRazorComponents()
             .AddInteractiveServerComponents();
+        builder.Services.AddCascadingAuthenticationState();
+        builder.Services.AddFrontendSecurity(builder.Configuration, builder.Environment);
         var apiUrl = builder.Configuration["URL_JUNINA_API"]
+             ?? builder.Configuration["URL_JUNINA_API/"]
+             ?? Environment.GetEnvironmentVariable("URL_JUNINA_API")
              ?? Environment.GetEnvironmentVariable("URL_JUNINA_API/")
-             ?? "http://localhost:5000";
+             ?? "http://localhost:5000/";
 
-        builder.Services.AddScoped(sp => new HttpClient
+        if (!Uri.TryCreate(apiUrl, UriKind.Absolute, out var apiBaseAddress))
         {
-            BaseAddress = new Uri(apiUrl)
+            throw new InvalidOperationException("A configuração URL_JUNINA_API deve ser uma URL absoluta.");
+        }
+
+        if (apiBaseAddress.UserInfo.Length != 0 || apiBaseAddress.Query.Length != 0 || apiBaseAddress.Fragment.Length != 0)
+            throw new InvalidOperationException("A URL da API não pode conter credenciais, query ou fragmento.");
+
+        if (!apiBaseAddress.AbsoluteUri.EndsWith("/", StringComparison.Ordinal))
+        {
+            apiBaseAddress = new Uri(apiBaseAddress.AbsoluteUri + "/");
+        }
+
+        if (apiBaseAddress.Scheme != Uri.UriSchemeHttps
+            && !(builder.Environment.IsDevelopment() && apiBaseAddress.Scheme == Uri.UriSchemeHttp && apiBaseAddress.IsLoopback))
+            throw new InvalidOperationException("A API deve usar HTTPS. HTTP é permitido apenas em loopback durante desenvolvimento.");
+
+        builder.Services.AddScoped(services =>
+        {
+            var handler = new CircuitBearerHandler(
+                services.GetRequiredService<AuthenticationStateProvider>(),
+                services.GetRequiredService<UserTokenStore>(), apiBaseAddress)
+            {
+                InnerHandler = CircuitBearerHandler.CreateTransport()
+            };
+            return new HttpClient(handler) { BaseAddress = apiBaseAddress };
         });
 
 
+        builder.Services.AddScoped<PermissionClient>();
         builder.Services.AddScoped<ItemService>(); 
         builder.Services.AddScoped<VendasService>();
+        builder.Services.AddScoped<IPendingSaleIdentity, CircuitSaleIdentity>();
+        builder.Services.AddScoped<IPendingVendaStore, SessionPendingVendaStore>();
+        builder.Services.AddScoped<VendaAttemptManager>();
 
 
         builder.Services.AddCors(options =>
@@ -52,12 +85,39 @@ public class Program
         }
 
         app.UseHttpsRedirection();
+        app.UseWebSockets();
+        app.Use(async (context, next) =>
+        {
+            if (context.WebSockets.IsWebSocketRequest &&
+                !BrowserOrigin.IsSameOrigin(context.Request.Scheme, context.Request.Host, context.Request.Headers.Origin.ToString()))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+            context.Response.OnStarting(() =>
+            {
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["X-Frame-Options"] = "DENY";
+                context.Response.Headers["Referrer-Policy"] = "no-referrer";
+                context.Response.Headers["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'";
+                if (context.User.Identity?.IsAuthenticated == true || context.Request.Path.StartsWithSegments("/account"))
+                    context.Response.Headers.CacheControl = "no-store";
+                return Task.CompletedTask;
+            });
+            await next();
+        });
 
+        app.UseAuthentication();
+        app.UseAccountLogin();
+        app.UseAuthorization();
         app.UseAntiforgery();
+
+        app.MapAccountEndpoints();
 
         app.MapStaticAssets();
         app.MapRazorComponents<App>()
-            .AddInteractiveServerRenderMode();
+            .AddInteractiveServerRenderMode()
+            .RequireAuthorization();
 
         app.Run();
     }

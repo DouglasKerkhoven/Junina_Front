@@ -1,8 +1,10 @@
 ﻿@page "/relatorio-vendas"
+@attribute [RequiresPermissions(UiPermissions.ReportsRead)]
 @using curitibano.blazor.junino.Service
 @inject VendasService VendasService
 
 <h2 class="mb-4">Relatório de Vendas</h2>
+@if (erro is not null) { <p role="alert" class="alert alert-danger">@erro</p> }
 
 <div class="row g-3 align-items-end mb-4">
     <div class="col-md-4">
@@ -65,6 +67,7 @@ else
 
 @code {
     private List<Venda>? vendas;
+    private string? erro;
     private DateTime Inicio { get; set; } = DateTime.Today.AddDays(-7);
     private DateTime Fim { get; set; } = DateTime.Today;
 
@@ -75,7 +78,9 @@ else
 
     private async Task Filtrar()
     {
-        vendas = await VendasService.ObterTodosPorData(Inicio, Fim);
+        erro = null;
+        try { vendas = await VendasService.ObterTodosPorData(Inicio, Fim); }
+        catch (HttpRequestException exception) { erro = ApiFailure.Message(exception); vendas = []; }
     }
 
     private string ObterFormaPagamento(int id)
