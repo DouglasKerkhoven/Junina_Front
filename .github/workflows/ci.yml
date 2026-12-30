@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Scan tracked text for secrets
+        run: python3 scripts/security_scan.py
+
       - name: Set up .NET SDK
         uses: actions/setup-dotnet@v6
         with:
@@ -41,6 +44,24 @@ jobs:
 
       - name: Restore solution
         run: dotnet restore curitibano.blazor.junino.sln
+
+      - name: Review transitive NuGet vulnerabilities
+        shell: bash
+        run: |
+          dotnet list curitibano.blazor.junino.sln package --vulnerable --include-transitive --format json > "$RUNNER_TEMP/nuget-audit.json"
+          python3 - "$RUNNER_TEMP/nuget-audit.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          if not data.get("projects"):
+              raise SystemExit("NuGet audit returned no projects")
+          def high(value):
+              if isinstance(value, dict):
+                  return str(value.get("severity", "")).lower() in ("high", "critical") or any(high(v) for v in value.values())
+              return isinstance(value, list) and any(high(v) for v in value)
+          if high(data):
+              raise SystemExit("High or critical NuGet vulnerability detected")
+          print("NuGet audit: no high or critical vulnerabilities")
+          PY
 
       - name: Build solution
         run: dotnet build curitibano.blazor.junino.sln --configuration Release --no-restore
